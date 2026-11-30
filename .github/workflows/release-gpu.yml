@@ -54,6 +54,8 @@ jobs:
       - name: Install the project and the Vulkan wheel
         run: |
           pip install -e ".[packaging,desktop,native]"
+          # llama-cpp-python's own runtime dependencies (the wheel is installed without pip resolving them)
+          pip install typing-extensions numpy diskcache jinja2
           pip install --force-reinstall --no-deps (Get-ChildItem wheels\llama_cpp_python-*.whl).FullName
 
       - name: What did we build? (informational — the runner has no GPU)

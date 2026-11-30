@@ -81,7 +81,7 @@ class InProcessGguf:
         return self._llm is not None
 
     def load(self, model_path: str, *, ctx: int = 4096, threads: int = 0,
-             gpu_layers: int | str = "auto") -> dict[str, Any]:
+             gpu_layers: int | str = "auto", n_gpu_layers: int | None = None) -> dict[str, Any]:
         path = Path(model_path)
         if not path.is_file():
             return {"ok": False, "message": f"model file not found: {path}"}
@@ -94,7 +94,10 @@ class InProcessGguf:
             self._unload_locked()
             from llama_cpp import Llama  # type: ignore
 
-            ngl = layers_for(gpu_layers, path.stat().st_size / 1e9)
+            # n_gpu_layers comes from the device plan (gguf_device.make_plan); the older
+            # ``gpu_layers`` setting is kept for callers that don't plan.
+            ngl = (max(int(n_gpu_layers), 0) if n_gpu_layers is not None
+                   else layers_for(gpu_layers, path.stat().st_size / 1e9))
             try:
                 self._llm = Llama(
                     model_path=str(path), n_ctx=int(ctx), n_gpu_layers=ngl,

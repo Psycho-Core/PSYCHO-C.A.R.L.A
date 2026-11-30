@@ -1768,17 +1768,26 @@ def cmd_model(args: argparse.Namespace) -> int:
         return 0
 
     if action == "device":
+        from ..intelligence import gguf_device
+        from ..intelligence.model_lifecycle import lifecycle
         from ..intelligence.model_manager import set_native_device
-        from ..providers.adapters.native_onnx import gpu_status
 
         if args.device:
-            r = set_native_device(args.device)
+            r = gguf_device.save_settings(args.device, args.percent)
+            if r["ok"]:
+                set_native_device("cpu" if r["mode"] == "cpu" else "gpu" if r["mode"] != "auto" else "auto")
+                lifecycle.free_memory()
             print(_c(f"\n  {'✓' if r['ok'] else '✗'} {r.get('message') or r.get('error')}\n",
                      "green" if r["ok"] else "amber"))
             return 0 if r["ok"] else 1
-        g = gpu_status()
-        print(f"\n  device: {g['device']}   GPU provider available: {g['gpu_available']}"
-              f"   providers: {', '.join(g['providers']) or 'onnxruntime not installed'}\n")
+        st = gguf_device.status()
+        print(f"\n  GGUF models run on : {st['describe']}   (mode {st['mode']}, split {st['percent']}% GPU)")
+        print(f"  GPUs found        : {', '.join('%s (%.0f GB)' % (g['name'], g['total_gb']) for g in st['gpus']) or 'none detected'}")
+        print(f"  can use a GPU via : {st['gpu_runtime'] or 'nothing installed'}"
+              f"   (in-process GPU build: {st['inprocess_gpu']}, server backend: {st['server_backend'] or '-'})")
+        if st["warning"]:
+            print(_c(f"  ! {st['warning']}", "amber"))
+        print()
         return 0
 
     if action == "remote":
@@ -2857,8 +2866,10 @@ def build_parser() -> argparse.ArgumentParser:
     mdlk.add_argument("model", help="e.g. qwen/qwen-2.5-coder-32b-instruct")
     mdlk.add_argument("--tier", default="deep_tier")
     mdlk.add_argument("--ask-key", action="store_true", help="prompt for the API key (stored in the encrypted vault)")
-    mdlv = mdlsub.add_parser("device", help="Show or set the native engine device")
-    mdlv.add_argument("device", nargs="?", default="", help="cpu | gpu | auto")
+    mdlv = mdlsub.add_parser("device", help="Show or set where models run: cpu | gpu | split | auto")
+    mdlv.add_argument("device", nargs="?", default="", help="cpu | gpu | split | auto")
+    mdlv.add_argument("--percent", type=int, default=None,
+                      help="with 'split': share of the model on the GPU (default 50 = half and half)")
     mdlm = mdlsub.add_parser("remote", help="Use a model served by another PC")
     mdlm.add_argument("host")
     mdlm.add_argument("model")

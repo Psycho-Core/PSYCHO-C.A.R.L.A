@@ -22,20 +22,13 @@ from ..base import GenerationResult, Message, StreamChunk, Usage, register_adapt
 from .openai_compat import OpenAICompatAdapter
 
 
-def choose_runtime(setting: str = "auto") -> str:
-    """``inprocess`` or ``server`` for a runtime setting."""
-    from ...intelligence import gguf_inprocess
+def choose_runtime(setting: str = "auto", mode: str | None = None) -> str:
+    """``inprocess`` or ``server``. A GPU device mode prefers a runtime that can use the GPU."""
+    from ...intelligence import gguf_device
 
-    import os
-
-    setting = (setting or "auto").strip().lower()
-    if setting == "auto":
-        setting = os.environ.get("PSYCHO_CARLA_GGUF_RUNTIME", "auto").strip().lower() or "auto"
-    if setting == "server":
-        return "server"
-    if setting == "inprocess":
-        return "inprocess"
-    return "inprocess" if gguf_inprocess.available()[0] else "server"
+    if mode is None:
+        mode = gguf_device.settings()[0]
+    return gguf_device.choose_runtime(setting, mode)
 
 
 @register_adapter
@@ -51,13 +44,13 @@ class NativeGgufAdapter(OpenAICompatAdapter):
         self.model_path = str(self.extra.get("model_path", "") or "")
         self.ctx = int(self.extra.get("ctx", 4096) or 4096)
         self.threads = int(self.extra.get("threads", 0) or 0)
-        self.device = str(self.extra.get("device", "") or "auto")
-        self.gpu_layers: int | str = self.extra.get("gpu_layers", "auto")
         self.runtime_setting = str(self.extra.get("runtime", "") or "auto")
 
     @property
     def runtime(self) -> str:
-        return choose_runtime(self.runtime_setting)
+        from ...intelligence import gguf_device
+
+        return choose_runtime(self.runtime_setting, gguf_device.settings(self.extra)[0])
 
     # -- starting ----------------------------------------------------------- #
     def _ensure_loaded(self) -> str:
@@ -65,30 +58,22 @@ class NativeGgufAdapter(OpenAICompatAdapter):
         if not self.model_path:
             raise RuntimeError("no GGUF model selected for this tier")
         runtime = self.runtime
-        if runtime == "inprocess":
-            from ...intelligence.gguf_inprocess import engine
+        from ...intelligence import gguf_device
+        from ...intelligence.gguf_inprocess import engine
+        from ...intelligence.llama_engine import server
 
-            if engine.running and engine.model_path == self.model_path:
-                return runtime
-            result = engine.load(
-                self.model_path, ctx=self.ctx, threads=self.threads,
-                gpu_layers=0 if self.device == "cpu" else self.gpu_layers,
-            )
-        else:
-            from ...intelligence.llama_engine import server
-
-            if server.running and server.model_path == self.model_path:
-                self.base_url = server.base_url
-                return runtime
-            result = server.start(
-                self.model_path, ctx=self.ctx, threads=self.threads,
-                device=self.device, gpu_layers=self.gpu_layers,
-            )
-            if result.get("ok"):
-                self.base_url = server.base_url
+        if runtime == "inprocess" and engine.running and engine.model_path == self.model_path:
+            return runtime
+        if runtime == "server" and server.running and server.model_path == self.model_path:
+            self.base_url = server.base_url
+            return runtime
+        result = gguf_device.start_model(self.model_path, ctx=self.ctx, threads=self.threads,
+                                         extra=self.extra)
         if not result.get("ok"):
             raise RuntimeError(result.get("message", "could not start the engine"))
-        return runtime
+        if result.get("runtime") == "server":
+            self.base_url = server.base_url
+        return str(result.get("runtime", runtime))
 
     # -- generation --------------------------------------------------------- #
     @staticmethod

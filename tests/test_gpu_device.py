@@ -72,11 +72,9 @@ def model(tmp_path):
 
 
 def big(tmp_path, gb, blocks=64):
-    """A sparse file that reports ``gb`` gigabytes without using the disk."""
-    p = make_gguf(tmp_path / f"big{gb}.gguf", blocks=blocks)
-    with open(p, "r+b") as fh:
-        fh.truncate(int(gb * 1e9))
-    return p
+    """A small real GGUF header plus the size to pretend it has. (Never create a huge file in a
+    test: on Windows that really writes it, and it once filled a CI runner's disk.)"""
+    return make_gguf(tmp_path / f"big{gb}.gguf", blocks=blocks), gb
 
 
 def test_cpu_mode_never_uses_the_gpu(model):
@@ -85,12 +83,14 @@ def test_cpu_mode_never_uses_the_gpu(model):
 
 
 def test_gpu_mode_puts_everything_on_the_gpu_when_it_fits(tmp_path):
-    p = gd.make_plan("gpu", 50, big(tmp_path, 9.0), gpu_available=True, free_vram_gb=15.5)
+    f, gb = big(tmp_path, 9.0)
+    p = gd.make_plan("gpu", 50, f, gpu_available=True, free_vram_gb=15.5, size_gb=gb)
     assert p.mode == "gpu" and p.gpu_layers > p.total_layers == 64 and p.gpu_share == 100
 
 
 def test_gpu_mode_spills_the_overflow_to_the_cpu(tmp_path):
-    p = gd.make_plan("gpu", 50, big(tmp_path, 19.85), gpu_available=True, free_vram_gb=15.5)   # the 32B model
+    f, gb = big(tmp_path, 19.85)                                                                 # the 32B model
+    p = gd.make_plan("gpu", 50, f, gpu_available=True, free_vram_gb=15.5, size_gb=gb)
     assert p.mode == "split" and 0 < p.gpu_layers < p.total_layers
     assert "larger than" in p.note and p.gpu_share < 100
 
@@ -105,7 +105,8 @@ def test_split_50_50_is_half_the_layers(model):
 
 
 def test_split_is_lowered_when_the_share_does_not_fit_in_vram(tmp_path):
-    p = gd.make_plan("split", 90, big(tmp_path, 19.85), gpu_available=True, free_vram_gb=8)
+    f, gb = big(tmp_path, 19.85)
+    p = gd.make_plan("split", 90, f, gpu_available=True, free_vram_gb=8, size_gb=gb)
     assert p.gpu_layers < round(64 * 0.9) and "lowered" in p.note
 
 

@@ -44,11 +44,14 @@ def memory_store(content: str, kind: str = "fact", tags: str = "") -> str:
     return f"Stored memory #{memory_id}."
 
 
-def memory_search(query: str, top_k: int = 5) -> str:
-    """Search long-term memory."""
+def memory_search(query: str, top_k: int = 5, mode: str = "hybrid") -> str:
+    """Search long-term memory. ``mode``: hybrid (default), semantic, or keyword (BM25)."""
     runtime = _runtime()
     if runtime is None:
         return _need_runtime("memory_search")
+    if mode and mode != "hybrid":
+        hits = runtime.memory.search(query, top_k=int(top_k), mode=mode)
+        return "\n".join(f"- {m.content}" for m in hits) or "No memories matched."
     results = runtime.memory.context_for(query, top_k=int(top_k))
     return results or "No memories matched."
 
@@ -463,7 +466,7 @@ def register(registry: ToolRegistry | None = None) -> ToolRegistry:
     reg = registry or get_registry()
 
     reg.register("memory_store", memory_store, "Store a memory.", _s({"content": {"type": "string"}, "kind": {"type": "string"}, "tags": {"type": "string"}}, ["content"]), namespace="memory")
-    reg.register("memory_search", memory_search, "Search long-term memory.", _s({"query": {"type": "string"}, "top_k": {"type": "integer"}}, ["query"]), namespace="memory")
+    reg.register("memory_search", memory_search, "Search long-term memory (mode: hybrid, semantic or keyword/BM25).", _s({"query": {"type": "string"}, "top_k": {"type": "integer"}, "mode": {"type": "string"}}, ["query"]), namespace="memory")
     reg.register("memory_get", memory_get, "Fetch one memory by id.", _s({"memory_id": {"type": "integer"}}, ["memory_id"]), namespace="memory")
     reg.register("memory_list", memory_list, "List recent memories.", _s({"limit": {"type": "integer"}, "kind": {"type": "string"}}), namespace="memory")
     reg.register("memory_forget", memory_forget, "Delete one memory by id.", _s({"memory_id": {"type": "integer"}}, ["memory_id"]), namespace="memory", dangerous=True, requires_approval=True)

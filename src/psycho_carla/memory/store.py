@@ -384,19 +384,66 @@ class MemoryStore:
             rows = conn.execute(sql, params).fetchall()
         return [_row_to_memory(r) for r in rows]
 
+    def _search_bm25(self, query: str, top_k: int, kind: str) -> list[Memory]:
+        """Okapi BM25 over memory text — exact-word ranking with no embedding model."""
+        import math
+
+        sql = ("SELECT id, content, kind, tags, source, created_at, metadata, embedding, dim "
+               "FROM memories")
+        params: list[Any] = []
+        if kind:
+            sql += " WHERE kind = ?"
+            params.append(kind)
+        with self._lock:
+            rows = self._connect().execute(sql, params).fetchall()
+        q_terms = set(re.findall(r"[a-z0-9']+", query.lower()))
+        docs = [(_row_to_memory(r), re.findall(r"[a-z0-9']+", r[1].lower())) for r in rows]
+        if not docs or not q_terms:
+            return []
+        n = len(docs)
+        avg_len = sum(len(t) for _, t in docs) / n or 1.0
+        df = {t: sum(1 for _, toks in docs if t in toks) for t in q_terms}
+        k1, b = 1.5, 0.75
+        scored = []
+        for mem, toks in docs:
+            if not toks:
+                continue
+            score = 0.0
+            for t in q_terms:
+                f = toks.count(t)
+                if not f:
+                    continue
+                idf = math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
+                score += idf * f * (k1 + 1) / (f + k1 * (1 - b + b * len(toks) / avg_len))
+            if score > 0:
+                mem.score = score
+                scored.append(mem)
+        scored.sort(key=lambda m: m.score, reverse=True)
+        top = scored[:top_k]
+        if top and top[0].score > 0:
+            peak = top[0].score
+            for m in top:
+                m.score = round(m.score / peak, 4)          # 0..1 like the other modes
+        return top
+
     def search(
         self,
         query: str,
         top_k: int = 5,
         min_score: float = 0.05,
         kind: str = "",
+        mode: str = "hybrid",
     ) -> list[Memory]:
-        """Semantic search across stored memories.
+        """Search stored memories.
 
+        ``mode``: ``hybrid`` (default — embeddings blended with keyword overlap),
+        ``semantic`` (embeddings only) or ``keyword`` (BM25 ranking, no embeddings).
         Falls back to lexical scoring if the query has no embedding overlap at all.
         """
         if not query or not query.strip():
             return []
+        if mode == "keyword":
+            return self._search_bm25(query, top_k, kind)
         qvec = self.embedder.embed(query)
         if not any(qvec):
             return self.list_memories(limit=top_k, kind=kind)
@@ -424,7 +471,7 @@ class MemoryStore:
                 score = _cosine(qvec, vec)
             # Blend in a lexical component so exact keyword hits always rank.
             mem_tokens = set(re.findall(r"[a-z0-9']+", mem.content.lower()))
-            if query_tokens:
+            if query_tokens and mode != "semantic":
                 overlap = len(query_tokens & mem_tokens) / len(query_tokens)
                 score = score * 0.75 + overlap * 0.45
             if score >= min_score:

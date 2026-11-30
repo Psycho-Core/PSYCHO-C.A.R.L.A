@@ -62,6 +62,15 @@ def create_app(
 
         ensure_config()
     cfg = config or load_config()
+    if config is None:
+        # `carla serve --host/--port` pass their overrides here, so the auth and origin
+        # rules judge the address the server is *really* bound to (not the config file's).
+        import os as _os
+
+        if _os.environ.get("PSYCHO_CARLA_BIND_HOST"):
+            cfg.server.host = _os.environ["PSYCHO_CARLA_BIND_HOST"]
+        if _os.environ.get("PSYCHO_CARLA_BIND_PORT", "").isdigit():
+            cfg.server.port = int(_os.environ["PSYCHO_CARLA_BIND_PORT"])
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -134,7 +143,13 @@ def create_app(
                 and not origin_allowed(origin, extra)
                 and not same_origin(origin, request.headers.get("host", ""))):
             return JSONResponse({"detail": "Cross-site request refused"}, status_code=403)
-        return await call_next(request)
+        response = await call_next(request)
+        if (request.method not in SAFE_METHODS and response.status_code < 400
+                and request.url.path.startswith(("/v1/managed-agents", "/v1/agents"))):
+            from .api.upstream import persist_agent_stores
+
+            persist_agent_stores(request)       # managed + custom agents survive a restart
+        return response
 
     # -- Authentication -------------------------------------------------------- #
     # Refuse to expose an agent (with shell + file tools) on the network

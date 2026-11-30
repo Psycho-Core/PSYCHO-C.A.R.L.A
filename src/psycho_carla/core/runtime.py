@@ -210,6 +210,7 @@ class CarlaRuntime:
         self.scheduler = Scheduler(
             runner=self._run_scheduled_job,
             on_event=self._on_scheduler_event,
+            store_path=self.config.data_dir / "scheduler.json",
         )
         self.loops: dict[str, ContinuousLoop] = {}
 
@@ -696,8 +697,8 @@ class CarlaRuntime:
             return []
         return [d.to_dict() for d in self.knowledge.search(query, top_k=top_k)]
 
-    def memory_search(self, query: str, top_k: int = 5) -> list[dict[str, Any]]:
-        return [m.to_dict() for m in self.memory.search(query, top_k=top_k)]
+    def memory_search(self, query: str, top_k: int = 5, mode: str = "hybrid") -> list[dict[str, Any]]:
+        return [m.to_dict() for m in self.memory.search(query, top_k=top_k, mode=mode)]
 
     def memory_store(self, content: str, tags: list[str] | None = None) -> int:
         return self.memory.store(content, tags=tags, source="user")

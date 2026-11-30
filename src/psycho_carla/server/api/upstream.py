@@ -51,12 +51,45 @@ def _state(request: Request, key: str, factory: Any) -> Any:
     return value
 
 
+def _agent_store_path(request: Request, name: str):
+    return _runtime(request).config.data_dir / f"{name}.json"
+
+
+def _load_agent_store(request: Request, name: str) -> dict[str, Any]:
+    import json
+
+    path = _agent_store_path(request, name)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception:
+        path.replace(path.with_suffix(".corrupt"))      # keep it for inspection, start clean
+        return {}
+
+
+def persist_agent_stores(request: Request) -> None:
+    """Write custom + managed agents to disk (atomic). Called after every change."""
+    import json
+
+    for name in ("custom_agents", "managed_agents"):
+        path = _agent_store_path(request, name)
+        tmp = path.with_suffix(".tmp")
+        try:
+            tmp.write_text(json.dumps(_state(request, name, dict), indent=2, default=str),
+                           encoding="utf-8")
+            tmp.replace(path)
+        except OSError:
+            pass
+
+
 def _custom_agents(request: Request) -> dict[str, dict[str, Any]]:
-    return _state(request, "custom_agents", dict)
+    return _state(request, "custom_agents", lambda: _load_agent_store(request, "custom_agents"))
 
 
 def _managed_agents(request: Request) -> dict[str, dict[str, Any]]:
-    return _state(request, "managed_agents", dict)
+    return _state(request, "managed_agents", lambda: _load_agent_store(request, "managed_agents"))
 
 
 def _analytics(request: Request) -> Any:
@@ -352,6 +385,59 @@ async def managed_task_create(request: Request, agent_id: str,
     return task
 
 
+# --------------------------------------------------------------------------- #
+# Tool credentials (/v1/tools/{tool}/credentials) — stored in the encrypted vault
+# --------------------------------------------------------------------------- #
+
+_CRED_NAME = __import__("re").compile(r"^[A-Za-z0-9_.\-]{1,64}$")
+
+
+def _cred_key(tool: str, key: str) -> str:
+    if not _CRED_NAME.match(tool or "") or not _CRED_NAME.match(key or ""):
+        raise HTTPException(status_code=400, detail="tool and key must be 1-64 letters, digits, _ . -")
+    return f"tool:{tool}:{key}"
+
+
+@router.post("/v1/tools/{tool_name}/credentials")
+async def tool_credentials_set(request: Request, tool_name: str, body: dict[str, Any]):
+    """Save one or more credentials for a tool: ``{"credentials": {"API_KEY": "…"}}``."""
+    from ...security.vault import Vault
+
+    creds = body.get("credentials") if isinstance(body.get("credentials"), dict) else \
+        {str(body.get("key", "")): body.get("value", "")}
+    if not creds or any(not str(v) for v in creds.values()):
+        raise HTTPException(status_code=400, detail="credentials must be a non-empty {key: value} map.")
+    vault = Vault()
+    for key, value in creds.items():
+        vault.set(_cred_key(tool_name, key), str(value))
+    return {"tool": tool_name, "saved": sorted(creds)}          # never echo the values
+
+
+@router.delete("/v1/tools/{tool_name}/credentials/{key}")
+async def tool_credentials_delete(request: Request, tool_name: str, key: str):
+    from ...security.vault import Vault
+
+    return {"tool": tool_name, "key": key, "deleted": Vault().remove(_cred_key(tool_name, key))}
+
+
+@router.get("/v1/tools/{tool_name}/credentials/status")
+async def tool_credentials_status(request: Request, tool_name: str):
+    """Which credentials exist for the tool (names only — values are never returned)."""
+    from ...security.vault import Vault
+
+    prefix = _cred_key(tool_name, "x")[:-1]
+    keys = [k[len(prefix):] for k in Vault().keys() if k.startswith(prefix)]
+    return {"tool": tool_name, "configured": bool(keys), "keys": sorted(keys)}
+
+
+@router.get("/v1/managed-agents/{agent_id}/tasks/{task_id}")
+async def managed_task_get(request: Request, agent_id: str, task_id: str):
+    for task in _managed(request, agent_id)["tasks"]:
+        if task["id"] == task_id:
+            return task
+    raise HTTPException(status_code=404, detail="Task not found.")
+
+
 @router.patch("/v1/managed-agents/{agent_id}/tasks/{task_id}")
 async def managed_task_update(request: Request, agent_id: str, task_id: str,
                               body: dict[str, Any]):
@@ -416,6 +502,30 @@ async def managed_traces(request: Request, agent_id: str):
     runtime = _runtime(request)
     traces = runtime.traces.recent(limit=50, agent=record["agent"])
     return {"traces": [_trace_dict(t) for t in traces]}
+
+
+@router.get("/v1/managed-agents/{agent_id}/learning")
+async def managed_learning(request: Request, agent_id: str):
+    """What the learning loop currently thinks about this agent."""
+    record = _managed(request, agent_id)
+    runtime = _runtime(request)
+    from ...learning.optimizer import PromptOptimizer
+
+    advice = PromptOptimizer(runtime.traces).advise(record["agent"])
+    return {"agent": record["agent"], "advice": advice.get("advice", []),
+            "sample_count": advice.get("sample_count", 0),
+            "surfaces": runtime.config.learning.__class__.__name__ and
+                        {s: runtime.config.learning.surface_enabled(s)
+                         for s in ("intelligence", "routing", "tools")}}
+
+
+@router.get("/v1/managed-agents/{agent_id}/traces/{trace_id}")
+async def managed_trace_get(request: Request, agent_id: str, trace_id: int):
+    record = _managed(request, agent_id)
+    for trace in _runtime(request).traces.recent(limit=500, agent=record["agent"]):
+        if trace.id == trace_id:
+            return _trace_dict(trace)
+    raise HTTPException(status_code=404, detail="Trace not found.")
 
 
 @router.post("/v1/managed-agents/{agent_id}/learning/run")

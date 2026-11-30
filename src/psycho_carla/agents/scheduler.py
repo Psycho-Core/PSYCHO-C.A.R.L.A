@@ -16,11 +16,13 @@ Layer: Pillar 3 (Agents).
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 import traceback
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, Callable
 
 # --------------------------------------------------------------------------- #
@@ -203,8 +205,10 @@ class Scheduler:
         runner: Callable[[ScheduledJob], Any] | None = None,
         *,
         on_event: Callable[[str, dict[str, Any]], None] | None = None,
+        store_path: str | Path | None = None,
     ) -> None:
         self._jobs: dict[str, ScheduledJob] = {}
+        self._store = Path(store_path) if store_path else None
         self._lock = threading.RLock()
         self._runner = runner
         self._on_event = on_event
@@ -212,6 +216,41 @@ class Scheduler:
         self._stop = threading.Event()
         self._tick = 20  # seconds between scheduler ticks
         self._counter = 0
+        self._load()
+
+    # -- persistence ------------------------------------------------------- #
+    def _load(self) -> None:
+        """Read saved jobs. A corrupt file is set aside, never silently discarded."""
+        if self._store is None or not self._store.is_file():
+            return
+        try:
+            data = json.loads(self._store.read_text(encoding="utf-8"))
+            for row in data.get("jobs", []):
+                known = {k: row[k] for k in ScheduledJob.__dataclass_fields__ if k in row}
+                job = ScheduledJob(**known)
+                CronSchedule.parse(job.schedule)
+                self._jobs[job.id] = job
+            self._counter = int(data.get("counter", len(self._jobs)))
+        except Exception:
+            try:
+                self._store.replace(self._store.with_suffix(".corrupt"))
+            except OSError:
+                pass
+
+    def _save(self) -> None:
+        """Write all jobs atomically (temp file + rename) so a crash cannot truncate them."""
+        if self._store is None:
+            return
+        with self._lock:
+            payload = {"counter": self._counter,
+                       "jobs": [j.to_dict() for j in self._jobs.values()]}
+        try:
+            self._store.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._store.with_suffix(".tmp")
+            tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            tmp.replace(self._store)
+        except OSError:
+            pass
 
     # -- lifecycle --------------------------------------------------------- #
     def start(self) -> None:
@@ -269,6 +308,7 @@ class Scheduler:
                 metadata=metadata or {},
             )
             self._jobs[job.id] = job
+        self._save()
         self._emit("job_added", job.to_dict())
         return job
 
@@ -276,6 +316,7 @@ class Scheduler:
         with self._lock:
             job = self._jobs.pop(job_id, None)
         if job:
+            self._save()
             self._emit("job_removed", job.to_dict())
             return True
         return False
@@ -301,6 +342,7 @@ class Scheduler:
             for key, value in changes.items():
                 if hasattr(job, key):
                     setattr(job, key, value)
+        self._save()
         self._emit("job_updated", job.to_dict())
         return True
 
@@ -322,6 +364,8 @@ class Scheduler:
             job.last_run = time.time()
             fired.append(job)
             self._run_job(job)
+        if fired:
+            self._save()
         return fired
 
     def run_now(self, job_id: str) -> bool:
@@ -329,6 +373,7 @@ class Scheduler:
         if not job:
             return False
         self._run_job(job)
+        self._save()
         return True
 
     def _run_job(self, job: ScheduledJob) -> None:

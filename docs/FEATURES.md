@@ -72,7 +72,7 @@ smoke suite is 46/46 (see `docs/audits/PARITY-AUDIT-7.md`,
 ## A3. Agents, tools, skills
 - 26 agents (orchestrator, code assistant, researcher, memory curator,
   scheduler, extended specialists) with capability-based tool filtering.
-- 96 live tools: files, shell, code execution, web fetch/search (SSRF-
+- 102 tools: files, shell, code execution, web fetch/search (SSRF-
   guarded), browser, knowledge/media, memory CRUD, cron, agent-to-agent
   send/list/kill, git, database, weather, and more.
 - Sandboxed code execution (subprocess / Docker / WASM backends) with

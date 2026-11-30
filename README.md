@@ -9,7 +9,7 @@ in one Python package (`psycho_carla`).
 
 ## What you get
 
-- **26 agents**, **96 tools**, 28 knowledge connectors, 32 messaging channels, 20 skills
+- **26 agents**, **102 tools**, 28 knowledge connectors, 32 messaging channels, 20 skills
 - **Runs with no model** (built-in offline responder), or with any model, **without Ollama**:
   GGUF models (3B–32B) run **inside the app itself** (llama.cpp library; the Windows exe is CPU, a Vulkan GPU route is in docs/MODELS.md), tiny in-process ONNX models,
   **OpenRouter** (free and paid cloud models), or a model on **another PC**
@@ -87,7 +87,7 @@ See [PSYCHO.md](PSYCHO.md) and [docs/FEATURES.md](docs/FEATURES.md).
 
 ## More
 
-[Models & GPU](docs/MODELS.md) · [Security](docs/SECURITY.md) · [Fine-tuning](docs/FINETUNE.md) · [Features](docs/FEATURES.md) ·
+[Models & GPU](docs/MODELS.md) · [vs OpenJarvis](docs/PARITY.md) · [Security](docs/SECURITY.md) · [Fine-tuning](docs/FINETUNE.md) · [Features](docs/FEATURES.md) ·
 [Architecture](docs/ARCHITECTURE.md) · [MCP](docs/MCP.md) ·
 [Voice](docs/VOICE.md) · [Full reference](docs/REFERENCE.md) ·
 [Audits](docs/audits/) · [Technical map for developers/AI: CLAUDE.md](CLAUDE.md)

@@ -331,14 +331,22 @@ def cmd_serve(args: argparse.Namespace) -> int:
     port = args.port or cfg.server.port
     print(_c(f"\n  PSYCHO-C.A.R.L.A. console → http://{host}:{port}\n", "cyan"))
     print(_c(f"  OpenAI-compatible API → http://{host}:{port}{cfg.server.openai_compat_prefix}\n", "dim"))
-    uvicorn.run(
-        "psycho_carla.server.app:create_app",
-        factory=True,
-        host=host,
-        port=port,
-        log_level=args.log_level.lower(),
-        reload=args.reload,
-    )
+    os.environ["PSYCHO_CARLA_BIND_HOST"], os.environ["PSYCHO_CARLA_BIND_PORT"] = str(host), str(port)
+    from ..daemon.gateway import pid_path, write_pid_file
+
+    pid_file = pid_path(cfg)
+    write_pid_file(pid_file)               # lets `carla daemon stop/status` find this server
+    try:
+        uvicorn.run(
+            "psycho_carla.server.app:create_app",
+            factory=True,
+            host=host,
+            port=port,
+            log_level=args.log_level.lower(),
+            reload=args.reload,
+        )
+    finally:
+        pid_file.unlink(missing_ok=True)
     return 0
 
 
@@ -1016,11 +1024,10 @@ def cmd_status(args: argparse.Namespace) -> int:
     except Exception as exc:  # noqa: BLE001
         print(_c(f"    models      : unavailable ({exc})", "amber"))
     try:
-        from ..daemon import GatewayDaemon
+        from ..daemon.gateway import daemon_state
 
-        daemon = GatewayDaemon(cfg)
-        state = daemon.status() if hasattr(daemon, "status") else "unknown"
-        print(f"    daemon      : {state}")
+        st = daemon_state(cfg)
+        print(f"    daemon      : {'running (pid %s) on %s' % (st['pid'], st['address']) if st['running'] else 'not running'}")
     except Exception as exc:  # noqa: BLE001
         print(_c(f"    daemon      : unavailable ({exc})", "amber"))
     print()
@@ -1254,12 +1261,46 @@ def cmd_daemon(args: argparse.Namespace) -> int:
         return 0
 
     if args.daemon_cmd == "status":
-        daemon = GatewayDaemon(load_config(args.config))
-        status = daemon.status()
+        from ..daemon.gateway import daemon_state
+
+        status = daemon_state(load_config(args.config))
         print(_c("\n  Daemon\n", "cyan"))
         for key, value in status.items():
             print(f"    {key:<20} {value}")
         print()
+        return 0 if status["running"] else 3
+
+    if args.daemon_cmd == "stop":
+        from ..daemon.gateway import stop_daemon
+
+        r = stop_daemon(load_config(args.config))
+        print(_c(f"\n  {'✓' if r['ok'] else '✗'} {r['message']}\n", "green" if r["ok"] else "amber"))
+        return 0 if r["ok"] else 1
+
+    if args.daemon_cmd == "restart":
+        import time as _t
+
+        from ..daemon.gateway import daemon_state, stop_daemon
+
+        cfg = load_config(args.config)
+        r = stop_daemon(cfg)
+        print(_c(f"\n  {r['message']}", "dim"))
+        GatewayDaemon(cfg).start(background=True)
+        for _ in range(40):
+            _t.sleep(0.5)
+            if daemon_state(cfg)["running"]:
+                print(_c("  ✓ restarted in the background\n", "green"))
+                return 0
+        print(_c("  ✗ it did not come back — see <home>/logs/console.err.log\n", "amber"))
+        return 1
+
+    if args.daemon_cmd == "logs":
+        log = Path(load_config(args.config).home) / "logs" / "console.log"
+        if not log.is_file():
+            print(_c("\n  No log yet — start the daemon with: carla daemon start --background\n", "dim"))
+            return 0
+        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+        print("\n".join(lines[-args.lines:]))
         return 0
 
     if args.daemon_cmd == "install":
@@ -1591,6 +1632,78 @@ def cmd_backup(args: argparse.Namespace) -> int:
     return 0 if r["ok"] else 1
 
 
+def cmd_gateway(args: argparse.Namespace) -> int:
+    """`gateway`, `start`, `stop`, `restart` — map onto the daemon commands."""
+    args.daemon_cmd = args.gateway_cmd
+    if args.daemon_cmd == "start":
+        args.background = True
+    return cmd_daemon(args)
+
+
+def cmd_host(args: argparse.Namespace) -> int:
+    """Download (if needed), activate and start one model."""
+    from ..intelligence.model_lifecycle import lifecycle
+    from ..intelligence.model_manager import (
+        activate_gguf_model, activate_native_model, find_gguf, native_model_dir, pull_model,
+    )
+
+    mid = args.model_id
+    is_gguf = mid.startswith("gguf:") or find_gguf(mid) is not None
+    engine = "native_gguf" if is_gguf else "native_onnx"
+    if is_gguf and find_gguf(mid) is None or (not is_gguf and not native_model_dir(mid).exists()):
+        print(_c(f"\n  Downloading {mid} …\n", "cyan"))
+        r = pull_model(mid, engine)
+        if not r.ok:
+            print(_c(f"\n  ✗ {r.message}\n", "amber"))
+            return 1
+    act = (activate_gguf_model if is_gguf else activate_native_model)(mid, args.tier)
+    if not act.get("ok"):
+        print(_c(f"\n  ✗ {act.get('error') or act.get('message')}\n", "amber"))
+        return 1
+    started = lifecycle.start(mid)
+    print(_c(f"\n  {'✓' if started.get('ok') else '✗'} {started.get('message')}\n",
+             "green" if started.get("ok") else "amber"))
+    return 0 if started.get("ok") else 1
+
+
+RELEASES_URL = "https://api.github.com/repos/Psycho-Core/PSYCHO-C.A.R.L.A/releases?per_page=10"
+
+
+def cmd_self_update(args: argparse.Namespace) -> int:
+    """Look for a newer release; update a git checkout when asked."""
+    import subprocess
+
+    import httpx
+
+    from .. import __version__ as current
+
+    try:
+        rels = httpx.get(RELEASES_URL, timeout=15.0, headers={"User-Agent": "psycho-carla"}).json()
+        rels = [r for r in rels if not r.get("draft")]
+    except Exception as exc:  # noqa: BLE001
+        print(_c(f"\n  ✗ could not reach GitHub: {exc}\n", "amber"))
+        return 1
+    if not rels:
+        print(_c("\n  No releases published yet.\n", "dim"))
+        return 0
+    latest = rels[0]
+    print(f"\n  installed : {current}\n  latest    : {latest.get('tag_name')} ({latest.get('published_at', '')[:10]})")
+    root = Path(__file__).resolve().parents[3]
+    if (root / ".git").exists():
+        if not args.apply:
+            print(_c("\n  This is a git checkout — run `carla self-update --apply` to pull and reinstall.\n", "dim"))
+            return 0
+        for cmd in (["git", "-C", str(root), "pull", "--ff-only"],
+                    [sys.executable, "-m", "pip", "install", "-e", str(root)]):
+            if subprocess.run(cmd).returncode != 0:
+                print(_c(f"\n  ✗ `{' '.join(cmd[:4])}` failed\n", "amber"))
+                return 1
+        print(_c("\n  ✓ updated — restart C.A.R.L.A.\n", "green"))
+        return 0
+    print(_c(f"\n  Download the new build: {latest.get('html_url')}\n", "cyan"))
+    return 0
+
+
 def cmd_export(args: argparse.Namespace) -> int:
     """Export conversations (markdown/json) or a fine-tuning dataset (training)."""
     from ..core.config import load_config
@@ -1801,10 +1914,9 @@ def cmd_model(args: argparse.Namespace) -> int:
         except Exception:
             pass
         try:
-            from ..core.energy import hardware_summary
+            from ..core.telemetry import hardware_summary
 
-            hw = hardware_summary()
-            vram_gb = float(getattr(hw, "vram_gb", 0.0) or 0.0)
+            vram_gb = round(float(hardware_summary().get("vram_total_mb", 0.0) or 0.0) / 1024.0, 1)
         except Exception:
             pass
 
@@ -2911,9 +3023,38 @@ def build_parser() -> argparse.ArgumentParser:
     dst.add_argument("--background", action="store_true",
                      help="Detach and return immediately")
     dsub.add_parser("status", help="Show the daemon status")
+    dsub.add_parser("stop", help="Stop the background daemon")
+    dsub.add_parser("restart", help="Stop and start the background daemon")
+    dlg = dsub.add_parser("logs", help="Show the end of the daemon's log")
+    dlg.add_argument("-n", "--lines", type=int, default=50)
     din = dsub.add_parser("install", help="Install the platform service")
     dsub.add_parser("uninstall", help="Remove the platform service")
     sp.set_defaults(func=cmd_daemon)
+
+    # gateway / start / stop / restart — the same daemon under the names OpenJarvis uses
+    sp = sub.add_parser("gateway", help="Manage the background gateway (start|stop|restart|status|logs)")
+    gsub = sp.add_subparsers(dest="gateway_cmd", required=True)
+    for _n, _h in (("start", "Start it in the background"), ("stop", "Stop it"),
+                   ("restart", "Restart it"), ("status", "Is it running?")):
+        gsub.add_parser(_n, help=_h)
+    _gl = gsub.add_parser("logs", help="Show the end of its log")
+    _gl.add_argument("-n", "--lines", type=int, default=50)
+    sp.set_defaults(func=cmd_gateway)
+    for _n, _h in (("start", "Start C.A.R.L.A. in the background"), ("stop", "Stop the background copy"),
+                   ("restart", "Restart the background copy")):
+        sp = sub.add_parser(_n, help=_h)
+        sp.set_defaults(func=cmd_gateway, gateway_cmd=_n)
+
+    # host
+    sp = sub.add_parser("host", help="Download (if needed) and start a model, ready to chat")
+    sp.add_argument("model_id", help="catalog id, e.g. gguf:qwen2.5-coder-14b-uncensored")
+    sp.add_argument("--tier", default="fast_tier")
+    sp.set_defaults(func=cmd_host)
+
+    # self-update
+    sp = sub.add_parser("self-update", help="Check for a newer release (and update a source checkout)")
+    sp.add_argument("--apply", action="store_true", help="for a git checkout: git pull + reinstall")
+    sp.set_defaults(func=cmd_self_update)
 
     # workflow
     sp = sub.add_parser("workflow", help="Run and inspect workflows")

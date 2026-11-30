@@ -9,7 +9,7 @@ Psycho — this is your copy. What you own, where it stands, and what to do next
 
 Your own original codebase (no OpenJarvis code in it — it was only ever a
 feature checklist). A local-first personal AI for Windows 11: 26 agents,
-96 tools, 28 connectors, 32 messaging channels, a 78-model catalog with an
+102 tools, 28 connectors, 32 messaging channels, a 78-model catalog with an
 in-process CPU engine (no Ollama required), CPU-only voice, a holographic
 web console, and a desktop app shell. It answers even with no model
 running, via the built-in offline fallback.
@@ -17,7 +17,7 @@ running, via the built-in offline fallback.
 ## Where it stands (verified 2026-11-13)
 
 - ✅ Code complete — nothing half-built
-- ✅ **528 automated tests pass**, **46/46 end-to-end checks pass**
+- ✅ **544 automated tests pass**, **46/46 end-to-end checks pass**
 - ✅ Rename to PSYCHO-C.A.R.L.A. fully applied and audited
   (`docs/audits/NAME-CHANGE-AUDIT.md`)
 - ✅ “What she calls you” setting audited (`docs/audits/USER-NAME-AUDIT.md`)
@@ -25,7 +25,7 @@ running, via the built-in offline fallback.
 - ✅ Windows `.exe` is built by GitHub Actions and attached to a Release; it has not been run by a person yet — please try it (see Releases)
 - 💬 Discussed, not built: your own trainable model (fine-tuning add-on)
 
-Full history: `docs/audits/PARITY-AUDIT-7.md` (feature/settings parity),
+Parity with OpenJarvis (honest, current): `docs/PARITY.md`. Older history: `docs/audits/PARITY-AUDIT-7.md`,
 `CLAUDE.md` (technical handover for any AI/developer taking over).
 
 ## Run it (Windows 11)
@@ -81,7 +81,7 @@ user_name = ""       # what she calls you — blank means "Psycho"
 1. Read this file, then `CLAUDE.md`.
 2. `pip install -e .` → `carla doctor` → `carla serve`.
 3. Run `python -m pytest tests/ -q` to confirm everything is still green
-   (expect 528 passing).
+   (expect 544 passing).
 4. Any AI assistant can take over from `CLAUDE.md` — it has the full map,
    the traps, and your settled preferences (your name, the locked product
    name, original-code-only).

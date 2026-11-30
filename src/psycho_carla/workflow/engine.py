@@ -383,15 +383,17 @@ def evaluate_condition(expr: str, outputs: dict[str, str]) -> bool:
 
     match = _COMPARISON_RE.match(expr)
     if match:
-        left = _resolve_operand(match.group("left"), outputs)
-        right = _resolve_operand(match.group("right"), outputs)
+        lhs = _resolve_operand(match.group("left"), outputs)
+        rhs = _resolve_operand(match.group("right"), outputs)
         op = match.group("op")
-        left_num = _as_number(left)
-        right_num = _as_number(right)
+        left_num = _as_number(lhs)
+        right_num = _as_number(rhs)
+        a: float | str
+        b: float | str
         if left_num is not None and right_num is not None:
             a, b = left_num, right_num
         else:
-            a, b = left.lower(), right.lower()
+            a, b = lhs.lower(), rhs.lower()
         if op == "==":
             return a == b
         if op == "!=":

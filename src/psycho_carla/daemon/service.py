@@ -72,7 +72,10 @@ Register-ScheduledTask -TaskName '{task_name}' -Action $action -Trigger $trigger
 
 
 def console_command() -> list[str]:
-    """The command that starts the console."""
+    """The command that starts the console (works from source and from the frozen .exe)."""
+    if getattr(sys, "frozen", False):
+        # The exe has no `-m`; run it headless so the background copy opens no window.
+        return [sys.executable, "--no-window"]
     return [sys.executable, "-m", "psycho_carla", "serve"]
 
 

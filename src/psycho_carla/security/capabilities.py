@@ -86,7 +86,7 @@ SAFE_MODE_TOOLS = (
     "shell_exec", "shell_python", "docker_shell_exec", "code_execute",
     "code_interpreter", "code_interpreter_docker", "repl",
     "file_write", "file_delete", "file_move", "apply_patch",
-    "git_commit", "memory_delete", "memory_forget",
+    "git_commit", "memory_delete", "memory_forget", "schedule_task",
 )
 
 

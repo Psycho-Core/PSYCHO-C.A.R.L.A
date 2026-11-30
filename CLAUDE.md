@@ -15,13 +15,13 @@ Key facts, all verified 2026-11-13 (today):
 - Original code. OpenJarvis (Stanford) was used only as a *feature/settings
   checklist* during development — there are **zero `import openjarvis`**
   references and no OpenJarvis code in the tree. Parity results live in
-  `docs/audits/PARITY-AUDIT-7.md`.
+  `docs/PARITY.md`.
 - Renamed from “Psycho-F.R.I.D.A.Y.” to PSYCHO-C.A.R.L.A. on 2026-11-13
   (package, classes, CLI, config, HUD, packaging). See
   `docs/audits/NAME-CHANGE-AUDIT.md`. The only “Friday” left in the source is the
   weekday in one example doc — that is correct English, leave it.
-- Status: **feature/settings parity with upstream is complete.**
-  528 pytest tests pass (527 + 1 skip); end-to-end smoke is 46/46. See `docs/audits/USER-NAME-AUDIT.md`
+- Status: **close to OpenJarvis 1.0.4, with known gaps** — see `docs/PARITY.md` (the older
+  "parity complete" claim in `docs/audits/` was wrong). 543 pytest tests pass (+1 skip); end-to-end smoke is 46/46. See `docs/audits/USER-NAME-AUDIT.md`
   for the most recent feature audit.
 - Not yet done (owner-side): the Windows `.exe` has never been built in this
   Linux sandbox — `PsychoCARLA.spec` + `install.ps1` are ready and must be
@@ -46,14 +46,14 @@ Key facts, all verified 2026-11-13 (today):
 |---|---|
 | `src/psycho_carla/core/` | config (`CarlaConfig`, 35 TOML tables), runtime (`CarlaRuntime`), persona, state, telemetry |
 | `src/psycho_carla/agents/` | `BaseAgent` + registry — 26 agents |
-| `src/psycho_carla/tools/` | tool registry — 88 static / 96 live tools (`tools/builtin/`) |
+| `src/psycho_carla/tools/` | tool registry — 102 tools (`tools/builtin/`) |
 | `src/psycho_carla/providers/` | model router + 21 adapters incl. `adapters/native_onnx.py` (in-process ONNX, no Ollama) and `adapters/local_fallback.py` (offline responder) |
 | `src/psycho_carla/intelligence/` | model catalog (78 models), model manager, `model_lifecycle.py` (download/start/stop/delete) |
 | `src/psycho_carla/channels/` | 32 platform channels + bridge (bridge replies use the persona address name) |
 | `src/psycho_carla/connectors/` | 28 knowledge connectors + `KnowledgeStore` |
 | `src/psycho_carla/server/` | FastAPI app; HUD API (`server/api/hud.py`, `/api/*`), upstream-compatible `/v1/*` (`server/api/upstream.py`), templates/static in `server/web/` |
 | `src/psycho_carla/voice/` | CPU voice: Kokoro/Piper TTS, faster-whisper STT, openWakeWord |
-| `src/psycho_carla/cli/main.py` | 44-command CLI (`carla …`) incl. `model custom/free/device/remote/auto` and `export` |
+| `src/psycho_carla/cli/main.py` | 53-command CLI (`carla …`) incl. `model custom/free/device/remote/auto` and `export` |
 | `src/psycho_carla/core/exports.py` | conversation + training-JSONL export |
 | `src/psycho_carla/intelligence/llama_engine.py` | managed llama.cpp: installs the official build, launches/stops `llama-server` (provider `native_gguf`) |
 | `src/psycho_carla/providers/adapters/{native_gguf,openrouter}.py` | GGUF-via-managed-engine and OpenRouter adapters |
@@ -61,7 +61,7 @@ Key facts, all verified 2026-11-13 (today):
 | `src/psycho_carla/skills/` | 20 bundled skills, executor, sources |
 | `src/psycho_carla/bench/` | eval suites/scorers; CLI `eval --suite/--compare` |
 | `src/psycho_carla/security/`, `sandbox/`, `memory/`, `learning/`, `workflow/`, `a2a/`, `daemon/`, `mining/`, `analytics/` | supporting subsystems, all implemented |
-| `tests/` | pytest suite (528) + `tests/e2e_smoke.py` (46 checks) |
+| `tests/` | pytest suite (544) + `tests/e2e_smoke.py` (46 checks) |
 | `docs/` | `MODELS.md`, `FEATURES.md`, `ARCHITECTURE.md`, `REFERENCE.md` (long README); history in `docs/audits/` |
 | `PsychoCARLA.spec`, `install.ps1` | Windows packaging (PyInstaller onedir; installer) |
 | `voice_samples/`, `examples/`, `tools/` | samples, example workflows/skills, HUD exporter + sample generators |
@@ -76,7 +76,7 @@ pip install -e .                       # Python ≥3.11
 carla init                             # writes psycho_carla.toml
 carla doctor                           # environment check — expect “Ready”
 carla serve                            # HUD + API on http://127.0.0.1:8787
-python -m pytest tests/ -q             # 528 tests, expect exit 0
+python -m pytest tests/ -q             # 544 tests, expect exit 0
 ```
 
 End-to-end smoke (needs a configured channel or the bridge is disabled):

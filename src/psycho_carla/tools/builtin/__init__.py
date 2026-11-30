@@ -7,6 +7,7 @@ from . import (  # noqa: F401
     files,
     knowledge_media,
     runtime_tools,
+    schedule_tools,
     shell,
     web,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "files",
     "knowledge_media",
     "runtime_tools",
+    "schedule_tools",
     "shell",
     "web",
 ]

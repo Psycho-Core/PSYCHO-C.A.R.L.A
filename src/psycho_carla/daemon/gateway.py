@@ -100,6 +100,15 @@ class GatewayDaemon:
         err = open(log_dir / "console.err.log", "ab")
         env = dict(os.environ)
         env.setdefault("PSYCHO_CARLA_HOME", str(self.config.home))
+        detach: dict[str, Any] = {}
+        if sys.platform == "win32":
+            # start_new_session is POSIX-only; these flags detach from the console.
+            detach["creationflags"] = (
+                getattr(subprocess, "DETACHED_PROCESS", 0x8)
+                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)
+                | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
+        else:
+            detach["start_new_session"] = True
         try:
             subprocess.Popen(  # noqa: S603 - the command is ours, not user input
                 cmd,
@@ -107,7 +116,7 @@ class GatewayDaemon:
                 stderr=err,
                 stdin=subprocess.DEVNULL,
                 env=env,
-                start_new_session=True,
+                **detach,
             )
         except Exception:
             self._running = False
@@ -128,12 +137,17 @@ class GatewayDaemon:
         import uvicorn
 
         server_cfg = self.config.server
-        uvicorn.run(
-            create_app(self.config, runtime=rt),
-            host=server_cfg.host,
-            port=server_cfg.port,
-            log_level=self.config.log_level.lower(),
-        )
+        pid_file = pid_path(self.config)
+        write_pid_file(pid_file)
+        try:
+            uvicorn.run(
+                create_app(self.config, runtime=rt),
+                host=server_cfg.host,
+                port=server_cfg.port,
+                log_level=self.config.log_level.lower(),
+            )
+        finally:
+            pid_file.unlink(missing_ok=True)
 
     def stop(self) -> None:
         """Stop the daemon and release its resources."""
@@ -197,20 +211,74 @@ def read_pid_file(path: str | Path) -> int:
 
 
 def is_process_alive(pid: int) -> bool:
-    """Is a PID still running?"""
+    """Is a PID still running?
+
+    Never uses ``os.kill(pid, 0)``: on Windows that call *terminates* the process.
+    """
     if pid <= 0:
         return False
     try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
+        import psutil
+
+        return psutil.pid_exists(pid) and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
     except Exception:
         return False
-    return True
+
+
+def pid_path(config: Any) -> Path:
+    """Where the background daemon records its process id."""
+    return Path(config.home) / "daemon.pid"
+
+
+def daemon_state(config: Any) -> dict[str, Any]:
+    """What the *separately running* daemon is doing (read from its pid file and port)."""
+    pid = read_pid_file(pid_path(config))
+    alive = is_process_alive(pid)
+    state: dict[str, Any] = {"running": alive, "pid": pid if alive else 0,
+                             "home": str(config.home),
+                             "address": f"{config.server.host}:{config.server.port}"}
+    if pid and not alive:
+        state["stale_pid_file"] = True
+    if alive:
+        try:
+            import psutil
+
+            state["uptime_seconds"] = round(time.time() - psutil.Process(pid).create_time(), 1)
+        except Exception:
+            pass
+    return state
+
+
+def stop_daemon(config: Any, timeout: float = 15.0) -> dict[str, Any]:
+    """Stop the background daemon: ask politely, then force. Safe if it is not running."""
+    path = pid_path(config)
+    pid = read_pid_file(path)
+    if not is_process_alive(pid):
+        path.unlink(missing_ok=True)
+        return {"ok": True, "was_running": False, "message": "the daemon is not running"}
+    try:
+        import psutil
+
+        proc = psutil.Process(pid)
+        for child in proc.children(recursive=True):       # e.g. a llama-server it started
+            child.terminate()
+        proc.terminate()
+        try:
+            proc.wait(timeout=timeout)
+        except psutil.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+    except Exception as exc:
+        return {"ok": False, "was_running": True, "message": f"could not stop pid {pid}: {exc}"}
+    path.unlink(missing_ok=True)
+    return {"ok": True, "was_running": True, "message": f"stopped the daemon (pid {pid})"}
 
 
 __all__ = [
     "GatewayDaemon",
+    "daemon_state",
+    "pid_path",
+    "stop_daemon",
     "is_process_alive",
     "read_pid_file",
     "write_pid_file",

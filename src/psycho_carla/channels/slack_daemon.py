@@ -183,12 +183,16 @@ def is_running() -> bool:
     if not pid_path.exists():
         return False
     try:
+        from ..daemon.gateway import is_process_alive
+
         pid = int(pid_path.read_text().strip())
-        os.kill(pid, 0)
-        return True
-    except (ValueError, ProcessLookupError, PermissionError):
+    except ValueError:
         pid_path.unlink(missing_ok=True)
         return False
+    if is_process_alive(pid):          # not os.kill(pid, 0): that terminates the process on Windows
+        return True
+    pid_path.unlink(missing_ok=True)
+    return False
 
 
 def stop_daemon() -> bool:
@@ -198,10 +202,12 @@ def stop_daemon() -> bool:
         return False
     try:
         pid = int(pid_path.read_text().strip())
-        os.kill(pid, signal.SIGTERM)
+        import psutil
+
+        psutil.Process(pid).terminate()            # SIGTERM on POSIX, TerminateProcess on Windows
         pid_path.unlink(missing_ok=True)
         return True
-    except (ValueError, ProcessLookupError, PermissionError):
+    except Exception:
         pid_path.unlink(missing_ok=True)
         return False
 

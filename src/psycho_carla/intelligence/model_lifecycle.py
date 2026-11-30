@@ -183,27 +183,17 @@ class ModelLifecycle:
 
     def _start_gguf(self, model_id: str, path: Any) -> dict[str, Any]:
         """Start a GGUF model: in this process if llama-cpp-python is there, else llama-server."""
-        from psycho_carla.intelligence.gguf_inprocess import engine as inproc
-        from psycho_carla.intelligence.llama_engine import server
-        from psycho_carla.providers.adapters.native_gguf import choose_runtime
-        from psycho_carla.providers.adapters.native_onnx import configured_device
+        from psycho_carla.intelligence import gguf_device
 
         with self._lock:
             if self._adapter is not None:
                 self._stop_locked()
-            device = configured_device()
-            if choose_runtime("auto") == "inprocess":
-                server.stop()
-                result = inproc.load(str(path), gpu_layers=0 if device == "cpu" else "auto")
-                runtime = "inprocess"
-            else:
-                inproc.unload()
-                result = server.start(str(path), device=device)
-                runtime = "server"
+            result = gguf_device.start_model(str(path))
+            runtime = str(result.get("runtime", ""))
             if result.get("ok"):
                 self._gguf_id, self._gguf_runtime = model_id, runtime
             return {"ok": bool(result.get("ok")), "model_id": model_id, "runtime": runtime,
-                    "message": result.get("message", ""),
+                    "message": result.get("message", ""), "plan": result.get("plan"),
                     "already_running": bool(result.get("already_running"))}
 
     def stop(self, model_id: str = "") -> dict[str, Any]:
@@ -263,13 +253,20 @@ class ModelLifecycle:
         from psycho_carla.intelligence.llama_engine import server
 
         with self._lock:
-            if self._gguf_id and inproc.running:
-                return {"running": True, "model_id": self._gguf_id, "engine": "native_gguf",
-                        "runtime": "inprocess", "device": f"gpu layers: {inproc.n_gpu_layers}"}
-            if self._gguf_id and server.running:
-                return {"running": True, "model_id": self._gguf_id,
-                        "engine": "native_gguf", "runtime": "server",
-                        "device": f"gpu layers: {server.gpu_layers}"}
+            if inproc.running or server.running:
+                from pathlib import Path
+
+                from psycho_carla.intelligence.gguf_device import LAST_PLAN
+
+                runtime = "inprocess" if inproc.running else "server"
+                path = inproc.model_path if inproc.running else server.model_path
+                plan = dict(LAST_PLAN) if LAST_PLAN.get("model_path") == path else {}
+                layers = inproc.n_gpu_layers if inproc.running else server.gpu_layers
+                share = plan.get("gpu_share", 100 if layers else 0)
+                device = ("CPU" if not layers else "GPU" if share >= 100 else f"{share}% GPU / {100 - share}% CPU")
+                return {"running": True, "model_id": self._gguf_id or Path(path).stem,
+                        "engine": "native_gguf", "runtime": runtime, "device": device,
+                        "gpu_layers": layers, "plan": plan}
             if self._adapter is None:
                 return {"running": False, "model_id": ""}
             return {

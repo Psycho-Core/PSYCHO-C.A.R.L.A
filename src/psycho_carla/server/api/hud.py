@@ -670,6 +670,7 @@ async def models_local(request: Request):
     return {
         "models": models,
         "running": running,
+        "running_device": lifecycle.status().get("device", ""),
         "partial": lifecycle.partial_downloads(),
     }
 
@@ -854,11 +855,14 @@ async def models_auto(request: Request):
         best_native_model, pull_model,
     )
 
+    from ...intelligence import gguf_device
     from ...intelligence.gguf_inprocess import available as inprocess_available
 
     gguf = best_gguf_model()
+    # Someone who chose a GPU needs the Vulkan build of the engine; otherwise the small CPU one.
+    want_backend = "vulkan" if gguf_device.settings()[0] in ("gpu", "split") else "cpu"
     if gguf is not None and (inprocess_available()[0] or find_binary() is not None
-                             or install_engine("cpu").get("ok")):
+                             or install_engine(want_backend).get("ok")):
         pulled = pull_model(gguf.model_id, "native_gguf")
         if pulled.ok:
             activate_gguf_model(gguf.model_id, "fast_tier")
@@ -875,6 +879,31 @@ async def models_auto(request: Request):
     started = lifecycle.start(spec.model_id)
     return {"ok": bool(started.get("ok")), "model_id": spec.model_id,
             "message": started.get("message", "")}
+
+
+@router.get("/gguf/device")
+async def gguf_device_get(request: Request):
+    """Where GGUF models run (CPU / GPU / split), the GPUs found, and what could use them."""
+    from ...intelligence import gguf_device
+
+    return gguf_device.status()
+
+
+@router.post("/gguf/device")
+async def gguf_device_set(request: Request, body: dict[str, Any]):
+    """Choose cpu | gpu | split (with ``percent`` = share on the GPU) | auto. Reloads the model."""
+    from ...intelligence import gguf_device
+    from ...intelligence.model_lifecycle import lifecycle
+
+    result = gguf_device.save_settings(str(body.get("mode", "")),
+                                       body.get("percent") if body.get("percent") is not None else None)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error", "bad device"))
+    lifecycle.free_memory()                      # the model reloads with the new plan on next use
+    from ...intelligence.model_manager import set_native_device
+
+    set_native_device("cpu" if result["mode"] == "cpu" else "gpu" if result["mode"] != "auto" else "auto")
+    return {**result, "status": gguf_device.status()}
 
 
 @router.get("/engine")

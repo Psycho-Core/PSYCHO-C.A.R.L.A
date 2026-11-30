@@ -281,7 +281,7 @@ class LlamaServer:
     def start(
         self, model_path: str, *, ctx: int = 4096, threads: int = 0,
         device: str = "auto", gpu_layers: int | str = "auto", binary: str = "",
-        timeout: float = 180.0,
+        timeout: float = 180.0, n_gpu_layers: int | None = None,
     ) -> dict[str, Any]:
         model = Path(model_path)
         if not model.is_file():
@@ -297,7 +297,9 @@ class LlamaServer:
                         "message": "already running"}
             self._stop_locked()
             backend = installed_backend(exe)
-            if device == "cpu" or backend == "cpu":
+            if n_gpu_layers is not None:                 # from the device plan
+                ngl = 0 if backend == "cpu" else max(int(n_gpu_layers), 0)
+            elif device == "cpu" or backend == "cpu":
                 ngl = 0
             elif isinstance(gpu_layers, int) and gpu_layers >= 0:
                 ngl = gpu_layers

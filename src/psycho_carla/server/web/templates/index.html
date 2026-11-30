@@ -391,11 +391,16 @@
       <option value="vllm">vllm</option>
       <option value="sglang">sglang</option>
     </select>
-    <select id="mmDevice" title="Where the native engine runs models" style="width:auto;">
-      <option value="cpu">device: CPU</option>
-      <option value="gpu">device: GPU (DirectML)</option>
-      <option value="auto">device: auto</option>
+    <select id="mmRunOn" title="Where models run: processor, graphics card, or both" style="width:auto;">
+      <option value="auto">Run on: Auto</option>
+      <option value="cpu">Run on: CPU</option>
+      <option value="gpu">Run on: GPU</option>
+      <option value="split">Run on: CPU + GPU split</option>
     </select>
+    <span id="mmSplitBox" style="display:none; align-items:center; gap:8px;">
+      <input type="range" id="mmGpuPercent" min="0" max="100" step="5" value="50" style="width:120px;" title="Share of the model on the GPU">
+      <span class="editor-path" id="mmGpuPercentLabel">50% GPU / 50% CPU</span>
+    </span>
     <button class="btn sm" id="mmFree" title="Unload every model and free the memory">Free memory</button>
     <button class="btn sm" id="mmRefresh">↻ Refresh</button>
     <button class="btn sm ghost" id="mmClose">✕</button>
@@ -407,6 +412,14 @@
     </p>
     <div style="margin-bottom:10px;">
       <span class="editor-path" id="mmStatus"></span>
+    </div>
+    <div class="mm-card" id="mmDeviceCard" style="margin-bottom:12px;">
+      <div class="panel-title">Processor / graphics card</div>
+      <p class="editor-path" id="mmDeviceInfo">Checking…</p>
+      <div class="mm-row">
+        <span class="editor-path" id="mmDeviceWarn" style="color: var(--carla-amber);"></span>
+        <button class="btn sm primary" id="mmInstallVulkan" hidden>Install GPU engine (Vulkan)</button>
+      </div>
     </div>
     <div class="mm-tools">
       <div class="mm-card">

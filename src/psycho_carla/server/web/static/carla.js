@@ -1173,6 +1173,7 @@ function mmRenderLocal(data) {
       const badge = el('span', 'mem-meta', '● running');
       badge.style.color = 'var(--carla-cyan)';
       badge.style.marginLeft = '8px';
+      if (data.running_device) badge.textContent = '● running on ' + data.running_device;
       row.appendChild(badge);
     }
 
@@ -1545,18 +1546,41 @@ async function mmRemote() {
   } catch (e) { mmSay('✗ ' + e.message); }
 }
 
-async function mmDeviceInit() {
-  const sel = $('mmDevice');
+function mmPercentLabel(p) { return p + '% GPU / ' + (100 - p) + '% CPU'; }
+
+function mmRenderDevice(st) {
+  const sel = $('mmRunOn'), box = $('mmSplitBox'), rng = $('mmGpuPercent');
   if (!sel) return;
-  try {
-    const g = await api('/api/models/device');
-    sel.value = g.device || 'cpu';
-    sel.title = g.gpu_available ? 'GPU provider found: ' + g.providers.join(', ')
-      : 'No GPU provider installed — pip install onnxruntime-directml (after removing onnxruntime)';
-  } catch (e) { /* manager not open */ }
-  sel.onchange = async function () {
-    try { const r = await postJSON('/api/models/device', { device: sel.value }); mmSay('✓ ' + r.message); }
+  sel.value = st.mode; rng.value = st.percent;
+  $('mmGpuPercentLabel').textContent = mmPercentLabel(st.percent);
+  box.style.display = st.mode === 'split' ? 'inline-flex' : 'none';   // inline style beats the hidden attribute
+  const gpus = (st.gpus || []).map(function (g) { return g.name + (g.total_gb ? ' (' + g.total_gb + ' GB)' : ''); });
+  const via = st.gpu_runtime === 'inprocess' ? 'inside C.A.R.L.A.' : st.gpu_runtime === 'server' ? 'via the Vulkan llama-server' : 'nothing installed can use it yet';
+  $('mmDeviceInfo').textContent = 'Running on: ' + st.describe + '.  GPU: ' + (gpus.join(', ') || 'none detected') + '  —  ' + via + '.';
+  $('mmDeviceWarn').textContent = st.warning || '';
+  const need = (st.mode === 'gpu' || st.mode === 'split') && !st.gpu_runtime;
+  $('mmInstallVulkan').hidden = !need;
+}
+
+async function mmDeviceInit() {
+  const sel = $('mmRunOn'), rng = $('mmGpuPercent');
+  if (!sel) return;
+  try { mmRenderDevice(await api('/api/gguf/device')); } catch (e) { /* manager not open */ }
+  const apply = async function () {
+    try {
+      const r = await postJSON('/api/gguf/device', { mode: sel.value, percent: Number(rng.value) });
+      mmRenderDevice(r.status); mmSay('✓ ' + r.message); mmRefreshLocal();
+    } catch (e) { mmSay('✗ ' + e.message); }
+  };
+  sel.onchange = apply;
+  rng.oninput = function () { $('mmGpuPercentLabel').textContent = mmPercentLabel(Number(rng.value)); };
+  rng.onchange = apply;
+  const vk = $('mmInstallVulkan');
+  if (vk) vk.onclick = async function () {
+    vk.disabled = true; mmSay('Downloading the Vulkan engine …');
+    try { const r = await postJSON('/api/engine/install', { backend: 'vulkan' }); mmSay('✓ ' + r.message); }
     catch (e) { mmSay('✗ ' + e.message); }
+    vk.disabled = false; mmDeviceInit(); mmEngineRefresh();
   };
 }
 
@@ -1758,7 +1782,12 @@ async function wizInit() {
   };
   $('wizInstall').onclick = async function () {
     $('wizInstall').disabled = true; $('wizEngineMsg').textContent = 'Downloading …';
-    try { const r = await postJSON('/api/engine/install', { backend: $('wizBackend').value }); $('wizEngineMsg').textContent = '✓ ' + r.message; }
+    try {
+      const backend = $('wizBackend').value;
+      const r = await postJSON('/api/engine/install', { backend: backend });
+      await postJSON('/api/gguf/device', { mode: backend === 'cpu' ? 'cpu' : 'auto', percent: 50 });
+      $('wizEngineMsg').textContent = '✓ ' + r.message + (backend === 'cpu' ? ' (CPU only)' : ' (GPU when one is found; change under Models → Run on)');
+    }
     catch (e) { $('wizEngineMsg').textContent = '✗ ' + e.message; }
     $('wizInstall').disabled = false;
   };

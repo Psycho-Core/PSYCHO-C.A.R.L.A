@@ -23,9 +23,7 @@ answered a question, memory released.
 
 - **Windows exe:** the release build bundles the CPU build of the library.
 - **From source:** `pip install llama-cpp-python --prefer-binary --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu`
-- **GPU (RX 7800 XT):** the prebuilt wheel is CPU-only. GPU offload needs a build of
-  llama-cpp-python with Vulkan (`CMAKE_ARGS="-DGGML_VULKAN=on"`, needs the Vulkan SDK and a
-  C++ compiler) — or use the separate llama-server below, whose Vulkan build is prebuilt.
+- **GPU:** see *CPU, GPU or both* below.
 - If llama-cpp-python is missing, C.A.R.L.A. automatically falls back to the separate program:
 
 ### The separate llama-server fallback
@@ -108,3 +106,39 @@ repo — and check each model's licence yourself.
 `carla export --format training -o data.jsonl` writes chat-format JSONL from
 your stored sessions (user/assistant turns only). Fine-tuning itself is not
 built in; this is the dataset step.
+
+## CPU, GPU or both
+
+Pick where models run in the Model Manager (**Run on**), or from the command line:
+
+```powershell
+carla model device                       # show: what it's set to, GPUs found, what can use them
+carla model device cpu                   # everything on the processor
+carla model device gpu                   # as much as fits on the graphics card; overflow goes to the CPU
+carla model device split --percent 50    # half the model's layers on the GPU, half on the CPU
+carla model device auto                  # GPU if this install can use one, else CPU (default)
+```
+
+- **Split** puts that share of the model's *layers* on the GPU (read from the GGUF file, e.g. 40
+  layers at 50% = 20 on the GPU). Use it when a model is too big for your VRAM, or to leave VRAM
+  free for something else. A share that wouldn't fit is lowered automatically and the Model
+  Manager says so.
+- **GPU** mode is "as much as fits": a 9 GB model on a 16 GB card runs fully on the GPU; the 32B
+  model (19.9 GB) automatically becomes a split with the rest on the CPU.
+- The choice is saved in `[engine.adapters.native_gguf] device / gpu_percent`, can be overridden by
+  the environment (`PSYCHO_CARLA_GGUF_DEVICE`, `PSYCHO_CARLA_GGUF_GPU_PERCENT`) and per tier
+  (`extra.device`, `extra.gpu_percent`, or an exact `extra.gpu_layers`). It applies the next time a
+  model loads (changing it unloads the current model).
+
+**What can use the GPU** — one of:
+1. the **GPU release** (`PsychoCARLA-windows-x64-gpu.zip`): the in-app engine compiled for **Vulkan**
+   (AMD, NVIDIA and Intel; no CUDA/ROCm needed);
+2. **Install engine → Vulkan** in the Model Manager (llama.cpp's own prebuilt Vulkan `llama-server`,
+   run as a separate hidden process);
+3. from source: `pip install` the `-vulkan.whl` from the release page.
+
+The normal release's engine is CPU-only. If you select GPU and nothing installed can use one, C.A.R.L.A.
+runs on the CPU and says so (it never silently pretends). **Status:** the layer planning, the settings,
+the runtime selection and the passing of the layer count to llama.cpp are unit-tested; the Vulkan builds
+are compiled and start-checked by GitHub Actions, but **no one has run them on a real graphics card yet**
+(the build machines have none) — your RX 7800 XT run is the first real test. Needs an up-to-date driver.

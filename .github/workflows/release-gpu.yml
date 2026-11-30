@@ -1,0 +1,135 @@
+name: Build Windows GPU release
+
+# A second Windows build whose built-in model engine can use the GPU (Vulkan: AMD, NVIDIA,
+# Intel). The prebuilt llama-cpp-python wheel is CPU-only, so this compiles it with
+# -DGGML_VULKAN=on, bundles it into the exe, and attaches both to the release.
+# Run it from the Actions tab AFTER the normal "Build Windows release" (it adds files to
+# the same release tag).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach to (must already exist)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      TAG: ${{ github.event.inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install the Vulkan SDK (needed to compile the Vulkan backend)
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP "vulkan-sdk.exe"
+          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe" -OutFile $installer
+          Start-Process -FilePath $installer -ArgumentList "--accept-licenses","--default-answer","--confirm-command","install" -Wait
+          $sdk = (Get-ChildItem "C:\VulkanSDK" -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName
+          "VULKAN_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "$sdk\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          Write-Host "Vulkan SDK: $sdk"
+
+      - name: Compile llama-cpp-python with Vulkan
+        shell: pwsh
+        env:
+          CMAKE_ARGS: "-DGGML_VULKAN=on"
+          FORCE_CMAKE: "1"
+        run: |
+          python -m pip install --upgrade pip wheel
+          python -m pip wheel llama-cpp-python --no-binary llama-cpp-python --no-deps -w wheels -v
+          Get-ChildItem wheels
+
+      - name: Install the project and the Vulkan wheel
+        run: |
+          pip install -e ".[packaging,desktop,native]"
+          pip install --force-reinstall --no-deps (Get-ChildItem wheels\llama_cpp_python-*.whl).FullName
+
+      - name: What did we build? (informational — the runner has no GPU)
+        shell: pwsh
+        run: |
+          python -c "import llama_cpp; print('version', llama_cpp.__version__); print('gpu offload compiled in:', llama_cpp.llama_supports_gpu_offload()); print(llama_cpp.llama_print_system_info())"
+          $lib = python -c "import llama_cpp, os; print(os.path.dirname(llama_cpp.__file__))"
+          Get-ChildItem -Recurse $lib -Include *.dll | ForEach-Object { Write-Host $_.FullName.Replace($lib, '') }
+
+      - name: Tests
+        run: |
+          pip install pytest pytest-asyncio
+          carla init
+          python -m pytest tests/ -q -p no:cacheprovider
+
+      - name: Build exe (bundles the Vulkan llama.cpp)
+        run: pyinstaller PsychoCARLA.spec --noconfirm
+
+      - name: Smoke test the exe (starts, answers, in-process engine loads)
+        id: smoke
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:PSYCHO_CARLA_HOME = Join-Path $env:RUNNER_TEMP "carla-smoke-gpu"
+          $p = Start-Process -FilePath "dist/PsychoCARLA/PsychoCARLA.exe" -ArgumentList "--no-window","--port","8792" -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Seconds 2
+            if ($p.HasExited) { break }
+            try { if ((Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8792/healthz" -TimeoutSec 3).StatusCode -eq 200) { $ok = $true; break } } catch {}
+          }
+          $inproc = $false
+          if ($ok) {
+            $e = Invoke-RestMethod -Uri "http://127.0.0.1:8792/api/engine" -TimeoutSec 10
+            Write-Host "engine: $($e | ConvertTo-Json -Depth 5 -Compress)"
+            $d = Invoke-RestMethod -Uri "http://127.0.0.1:8792/api/gguf/device" -TimeoutSec 20
+            Write-Host "device: $($d | ConvertTo-Json -Depth 5 -Compress)"
+            $inproc = [bool]$e.inprocess.available
+          }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          Get-ChildItem -Recurse (Join-Path $env:RUNNER_TEMP "carla-smoke-gpu") -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "--- $($_.FullName)"; Get-Content $_.FullName }
+          if (-not $ok) { throw "the GPU build did not answer /healthz (exited: $($p.HasExited))" }
+          if (-not $inproc) { throw "the exe started, but the in-process engine (Vulkan llama_cpp) is not usable inside it" }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist/PsychoCARLA" -DestinationPath "PsychoCARLA-windows-x64-gpu.zip"
+          (Get-FileHash "PsychoCARLA-windows-x64-gpu.zip" -Algorithm SHA256).Hash.ToLower() + "  PsychoCARLA-windows-x64-gpu.zip" | Out-File -Encoding ascii "PsychoCARLA-windows-x64-gpu.zip.sha256"
+          $whl = Get-ChildItem wheels\llama_cpp_python-*.whl
+          Copy-Item $whl.FullName ($whl.BaseName + '-vulkan.whl')
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PsychoCARLA-windows-x64-gpu
+          path: |
+            PsychoCARLA-windows-x64-gpu.zip
+            PsychoCARLA-windows-x64-gpu.zip.sha256
+            *-vulkan.whl
+
+      - name: Attach to the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SMOKE: ${{ steps.smoke.outcome }}
+        run: |
+          gh release view $env:TAG | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "release $env:TAG does not exist yet - run 'Build Windows release' first" }
+          $whl = (Get-ChildItem *-vulkan.whl | Select-Object -First 1).Name
+          gh release upload $env:TAG PsychoCARLA-windows-x64-gpu.zip PsychoCARLA-windows-x64-gpu.zip.sha256 $whl --clobber
+          $body = gh release view $env:TAG --json body --jq .body
+          $marker = "<!-- gpu-build -->"
+          $body = ($body -split [regex]::Escape($marker))[0].TrimEnd()
+          $note = @"
+
+          $marker
+          **GPU build** (``PsychoCARLA-windows-x64-gpu.zip``): same app, with the model engine compiled for **Vulkan** (AMD, NVIDIA, Intel). In the Model Manager pick **Run on: GPU** or **CPU + GPU split**. Built and its start-up check: **$env:SMOKE** - but the build machine has no GPU, so it has **not been run on a real graphics card yet**. Needs an up-to-date graphics driver (it loads ``vulkan-1.dll``). The ``-vulkan.whl`` file is the same engine for ``pip install`` if you run from source.
+          "@
+          gh release edit $env:TAG --notes "$body`n$note"

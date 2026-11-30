@@ -262,15 +262,18 @@ class DevicePlan:
 def make_plan(
     mode: str, percent: int, model_path: str | Path, *, gpu_available: bool,
     free_vram_gb: float | None = None, explicit_layers: int | None = None,
+    size_gb: float | None = None,
 ) -> DevicePlan:
     """Decide how many layers go to the GPU for this model.
 
-    ``explicit_layers`` (a tier's ``gpu_layers``) overrides everything.
+    ``explicit_layers`` (a tier's ``gpu_layers``) overrides everything; ``size_gb`` overrides
+    the file's size on disk (used by tests, so they never have to create huge files).
     """
     requested = normalize_mode(mode)
     percent = clamp_percent(percent)
     path = Path(model_path)
-    size_gb = path.stat().st_size / 1e9 if path.is_file() else 0.0
+    if size_gb is None:
+        size_gb = path.stat().st_size / 1e9 if path.is_file() else 0.0
     blocks = read_block_count(path) or max(8, round(size_gb * 4)) or 32     # rough guess if unreadable
     plan = DevicePlan(mode="cpu", gpu_layers=0, total_layers=blocks, requested=requested, percent=percent)
 

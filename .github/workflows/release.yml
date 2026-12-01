@@ -106,10 +106,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { $exists = $false }
           if ($exists) {
             gh release upload $env:TAG PsychoCARLA-windows-x64.zip PsychoCARLA-windows-x64.zip.sha256 --clobber
-            # keep the GPU-build section that "Build Windows GPU release" appended, if any
+            # keep the GPU-build and Android sections that the other workflows appended, if any
             $old = gh release view $env:TAG --json body --jq .body
-            $i = $old.IndexOf("<!-- gpu-build -->")
-            $tail = if ($i -ge 0) { "`n`n" + $old.Substring($i) } else { "" }
+            $found = @($old.IndexOf("<!-- gpu-build -->"), $old.IndexOf("<!-- android-build -->")) | Where-Object { $_ -ge 0 } | Sort-Object
+            $tail = if ($found.Count -gt 0) { "`n`n" + $old.Substring($found[0]) } else { "" }
             gh release edit $env:TAG --notes "$notes$tail" --title "PSYCHO-C.A.R.L.A. $env:TAG (Windows)"
           } else {
             gh release create $env:TAG PsychoCARLA-windows-x64.zip PsychoCARLA-windows-x64.zip.sha256 --title "PSYCHO-C.A.R.L.A. $env:TAG (Windows)" --notes "$notes" --prerelease --target $env:GITHUB_SHA

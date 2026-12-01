@@ -142,3 +142,31 @@ runs on the CPU and says so (it never silently pretends). **Status:** the layer 
 the runtime selection and the passing of the layer count to llama.cpp are unit-tested; the Vulkan builds
 are compiled and start-checked by GitHub Actions, but **no one has run them on a real graphics card yet**
 (the build machines have none) — your RX 7800 XT run is the first real test. Needs an up-to-date driver.
+
+## Automatic model switching
+
+**Off by default.** Turn it on in the Model Manager (*Switch models automatically*), the phone menu,
+`carla model switching on`, or `auto_switch = true` under `[intelligence]`.
+
+Each new message is sorted by plain keyword and length rules (no model is asked, so it is free and
+predictable) and sent to a tier:
+
+| Kind of message | Tier (setting) | Falls back to |
+|---|---|---|
+| quick chat | `switch_simple_tier` (`fast_tier`) | the default tier |
+| code (code blocks, errors, "write a script", languages) | `switch_code_tier` (`code_tier`) | `deep_tier` |
+| hard questions (long, "compare", "analyze", "step by step") | `switch_deep_tier` (`deep_tier`) | the default tier |
+
+- A tier with **no model chosen** is skipped, so with only one model installed nothing changes.
+- **Your choice wins:** a tier you pin in *Capability Tiers*, a tier named in the request, or an agent
+  fixed to a tier is never overridden.
+- **Only one local model is in memory at a time**, so switching between two *local* models reloads
+  the model (seconds to a minute for a big one). Moving *up* is immediate; moving back to the light
+  model waits for `switch_back_after` (default 3) easy messages in a row, to avoid reloading back and
+  forth. It is most useful when one tier is local and the other is a cloud (OpenRouter) or
+  other-PC model.
+- Each answer shows which tier replied, and a note appears when it switched.
+
+The sorting is a heuristic: it will sometimes pick the lighter or heavier model than you would. Pin
+a tier to override it.
+

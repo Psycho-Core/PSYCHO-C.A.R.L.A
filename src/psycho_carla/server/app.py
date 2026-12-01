@@ -20,12 +20,13 @@ from typing import Any
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..core.config import CarlaConfig, load_config
 from ..core.runtime import CarlaRuntime
-from .api import channels, hud, openai_compat, upstream
+from . import phone
+from .api import channels, hud, openai_compat, phone as phone_api, upstream
 from .auth import check_key, extract_key, is_loopback, resolve_auth
 from .hub import WebSocketHub
 
@@ -71,6 +72,11 @@ def create_app(
             cfg.server.host = _os.environ["PSYCHO_CARLA_BIND_HOST"]
         if _os.environ.get("PSYCHO_CARLA_BIND_PORT", "").isdigit():
             cfg.server.port = int(_os.environ["PSYCHO_CARLA_BIND_PORT"])
+
+    # Phone access: listen on the local network (the key requirement below then applies).
+    phone_on = bool(getattr(cfg.server, "phone_access", False))
+    if phone_on and is_loopback(cfg.server.host):
+        cfg.server.host = "0.0.0.0"
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -154,30 +160,83 @@ def create_app(
     # -- Authentication -------------------------------------------------------- #
     # Refuse to expose an agent (with shell + file tools) on the network
     # without a key. Loopback binds are exempt.
+    import os as _os2
+
+    api_key_cfg = getattr(cfg.server, "api_key", "")
+    if phone_on:
+        from .auth import load_api_key
+
+        env_name = getattr(cfg.server, "api_key_env", "")
+        explicit = load_api_key(api_key_cfg) or (_os2.environ.get(env_name, "").strip() if env_name else "")
+        if not explicit:
+            api_key_cfg = phone.ensure_key(cfg.home)        # the phone-pairing key
     auth = resolve_auth(
         host=cfg.server.host,
         port=cfg.server.port,
         api_key_env=getattr(cfg.server, "api_key_env", ""),
-        api_key=getattr(cfg.server, "api_key", ""),
+        api_key=api_key_cfg,
     )
+    # With phone access on, requests made on this PC itself still need no key.
+    auth.local_bypass = phone_on
     app.state.auth = auth
+    app.state.bind_host = cfg.server.host
+    app.state.phone_login_limiter = phone.LoginLimiter()
+
+    def _authorized(headers: Any, cookies: Any, peer: str | None, query_key: str = "") -> bool:
+        presented = extract_key(authorization=headers.get("authorization", ""),
+                                x_api_key=headers.get("x-api-key", "")) or query_key
+        if presented and check_key(presented, auth.api_key):
+            return True
+        if phone.token_ok(cookies.get(phone.COOKIE_NAME, ""), auth.api_key):
+            return True
+        return bool(auth.local_bypass and phone.is_local_request(peer, headers.get("host", ""), headers))
 
     if auth.enabled:
         @app.middleware("http")
         async def _auth_middleware(request: Request, call_next):
-            if request.url.path in ("/healthz", "/docs", "/openapi.json", "/redoc"):
+            path = request.url.path
+            if path in phone.PUBLIC_PATHS:
                 return await call_next(request)
-            presented = extract_key(
-                authorization=request.headers.get("authorization", ""),
-                x_api_key=request.headers.get("x-api-key", ""),
+            peer = request.client.host if request.client else None
+            if _authorized(request.headers, request.cookies, peer):
+                return await call_next(request)
+            if (request.method == "GET" and path in ("/", "/m", "/voice")
+                    and "text/html" in request.headers.get("accept", "")):
+                return RedirectResponse("/login?next=" + path, status_code=303)
+            return JSONResponse(
+                {"detail": "Invalid or missing API key"},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
             )
-            if not check_key(presented, auth.api_key):
-                return JSONResponse(
-                    {"detail": "Invalid or missing API key"},
-                    status_code=401,
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
-            return await call_next(request)
+
+    @app.post("/auth/login", include_in_schema=False)
+    async def auth_login(request: Request):
+        """Trade the pairing key for a sign-in cookie (used by the phone app and the sign-in page)."""
+        who = request.client.host if request.client else "unknown"
+        limiter: phone.LoginLimiter = app.state.phone_login_limiter
+        if limiter.blocked(who):
+            return JSONResponse({"detail": "Too many wrong keys - wait a minute."}, status_code=429,
+                                headers={"Retry-After": "60"})
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        key = str(body.get("key", "")).strip() if isinstance(body, dict) else ""
+        if auth.enabled and not check_key(key, auth.api_key):
+            limiter.fail(who)
+            return JSONResponse({"detail": "That key is not right."}, status_code=401)
+        limiter.ok(who)
+        response = JSONResponse({"ok": True, "app": "PSYCHO-C.A.R.L.A."})
+        if auth.enabled:
+            response.set_cookie(phone.COOKIE_NAME, phone.session_token(auth.api_key),
+                                max_age=phone.COOKIE_MAX_AGE, httponly=True, samesite="strict", path="/")
+        return response
+
+    @app.post("/auth/logout", include_in_schema=False)
+    async def auth_logout():
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(phone.COOKIE_NAME, path="/")
+        return response
 
     # -- Rate limiting (security.rate_limit_enabled) --------------------------- #
     if cfg.security.rate_limit_enabled:
@@ -203,6 +262,7 @@ def create_app(
     # -- API ---------------------------------------------------------------- #
     app.include_router(hud.router, prefix="/api", tags=["hud"])
     app.include_router(channels.router, prefix="/api", tags=["channels"])
+    app.include_router(phone_api.router, prefix="/api", tags=["phone"])
     app.include_router(openai_compat.router, prefix=cfg.server.openai_compat_prefix,
                        tags=["openai"])
     app.include_router(upstream.router, tags=["upstream-v1"])
@@ -220,12 +280,9 @@ def create_app(
             return
         # ...and the API key check, if one is configured.
         if auth.enabled:
-            presented = extract_key(
-                authorization=websocket.headers.get("authorization", ""),
-                x_api_key=websocket.headers.get("x-api-key", ""),
-            )
-            query_key = websocket.query_params.get("api_key", "")
-            if not check_key(presented or query_key, auth.api_key):
+            peer = websocket.client.host if websocket.client else None
+            if not _authorized(websocket.headers, websocket.cookies, peer,
+                               websocket.query_params.get("api_key", "")):
                 await websocket.close(code=4401, reason="Invalid or missing API key")
                 return
         hub: WebSocketHub = app.state.hub
@@ -279,6 +336,21 @@ def create_app(
         if index_file.exists():
             return FileResponse(str(index_file))
         return JSONResponse({"error": "HUD template not found"}, status_code=500)
+
+    @app.get("/m", include_in_schema=False)
+    async def mobile_page():
+        """The phone-sized chat page (what the Android app opens)."""
+        page = TEMPLATE_DIR / "mobile.html"
+        if page.exists():
+            return FileResponse(str(page), headers={"Cache-Control": "no-store"})
+        return JSONResponse({"error": "mobile template not found"}, status_code=500)
+
+    @app.get("/login", include_in_schema=False)
+    async def login_page():
+        page = TEMPLATE_DIR / "login.html"
+        if page.exists():
+            return FileResponse(str(page), headers={"Cache-Control": "no-store"})
+        return JSONResponse({"error": "login template not found"}, status_code=500)
 
     @app.get("/favicon.ico", include_in_schema=False)
     async def favicon():

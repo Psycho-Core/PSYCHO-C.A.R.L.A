@@ -146,6 +146,11 @@ class ModelRouter:
         return True
 
     @property
+    def pinned(self) -> bool:
+        """True when the user chose a tier by hand (automatic switching then stays out of the way)."""
+        return bool(self._active_tier_override)
+
+    @property
     def active_tier(self) -> str:
         if self._active_tier_override:
             return self._active_tier_override

@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#070B14">
+<title>C.A.R.L.A.</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<style>
+  :root { --bg:#070B14; --panel:#0C1422; --panel2:#121C2E; --line:rgba(0,229,255,.18); --cy:#00E5FF; --cobalt:#2979FF;
+          --tx:#EAF4FF; --dim:#8FA6C4; --faint:#55688A; --red:#FF4D5E; --amber:#FFB300; --green:#00E676; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  [hidden] { display:none !important; }
+  html, body { height:100%; margin:0; background:var(--bg); color:var(--tx);
+    font:16px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; overscroll-behavior:none; }
+  .app { height:100dvh; display:flex; flex-direction:column; padding-top:env(safe-area-inset-top); }
+  header { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); background:var(--panel); }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--faint); flex:none; }
+  .dot.on { background:var(--green); box-shadow:0 0 8px var(--green); }
+  .dot.off { background:var(--red); }
+  h1 { font-size:17px; letter-spacing:.2em; margin:0; color:var(--cy); flex:1; min-width:0; }
+  h1 small { display:block; letter-spacing:0; font-size:11px; color:var(--dim); font-weight:400; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ib { position:relative; border:1px solid var(--line); background:var(--panel2); color:var(--tx); border-radius:10px;
+        min-width:44px; height:44px; font-size:18px; }
+  .ib .badge { position:absolute; top:-6px; right:-6px; min-width:20px; height:20px; border-radius:10px; background:var(--amber);
+               color:#1a1000; font-size:12px; font-weight:700; line-height:20px; padding:0 5px; }
+  #log { flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:12px; -webkit-overflow-scrolling:touch; }
+  .m { max-width:92%; padding:10px 13px; border-radius:16px; white-space:pre-wrap; word-wrap:break-word; overflow-wrap:anywhere; }
+  .m.me { align-self:flex-end; background:var(--cobalt); color:#fff; border-bottom-right-radius:5px; }
+  .m.ai { align-self:flex-start; background:var(--panel2); border:1px solid var(--line); border-bottom-left-radius:5px; }
+  .m.err { border-color:var(--red); color:#ffb3bb; }
+  .m pre { margin:8px 0 2px; padding:10px; background:#050A12; border:1px solid var(--line); border-radius:8px; overflow-x:auto;
+           font:13px/1.4 ui-monospace,Consolas,monospace; white-space:pre; }
+  .meta { margin-top:6px; font-size:11px; color:var(--faint); }
+  .empty { margin:auto; text-align:center; color:var(--dim); padding:24px; }
+  form { display:flex; gap:8px; padding:10px 12px calc(10px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); background:var(--panel); align-items:flex-end; }
+  textarea { flex:1; resize:none; max-height:140px; min-height:46px; padding:12px; border-radius:14px; border:1px solid var(--line);
+             background:#050A12; color:var(--tx); font:inherit; }
+  textarea:focus { outline:2px solid var(--cy); outline-offset:1px; }
+  #send { height:46px; min-width:68px; border:0; border-radius:14px; background:var(--cy); color:#001018; font-weight:700; font-size:15px; }
+  #send:disabled { opacity:.5; }
+  .sheet { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:flex-end; z-index:10; }
+  .sheet.open { display:flex; }
+  .sheet > div { width:100%; max-height:80dvh; overflow-y:auto; background:var(--panel); border-top:1px solid var(--line); border-radius:18px 18px 0 0;
+                 padding:16px 16px calc(16px + env(safe-area-inset-bottom)); }
+  .sheet h2 { margin:0 0 12px; font-size:15px; letter-spacing:.14em; color:var(--cy); }
+  .row { display:flex; align-items:center; gap:10px; padding:13px 4px; border-bottom:1px solid rgba(143,166,196,.12); font-size:16px; }
+  .row:last-child { border-bottom:0; }
+  .row button, .row a { color:var(--tx); background:none; border:0; font:inherit; padding:0; text-decoration:none; flex:1; text-align:left; }
+  .row small { color:var(--dim); display:block; font-size:12px; }
+  .act { border:1px solid var(--line); background:var(--panel2); color:var(--tx); border-radius:10px; padding:10px 14px; font:inherit; min-height:44px; }
+  .act.go { background:var(--green); color:#00180a; border:0; font-weight:700; }
+  .act.no { color:var(--red); }
+  .appr { padding:12px 0; border-bottom:1px solid rgba(143,166,196,.12); }
+  .appr code { display:block; margin:6px 0 10px; padding:8px; background:#050A12; border-radius:8px; font:12px/1.4 ui-monospace,Consolas,monospace; word-break:break-all; color:var(--dim); }
+  .appr .btns { display:flex; gap:10px; }
+  .appr .btns .act { flex:1; }
+  .sw { width:50px; height:30px; border-radius:15px; background:var(--faint); position:relative; flex:none; }
+  .sw::after { content:''; position:absolute; top:3px; left:3px; width:24px; height:24px; border-radius:50%; background:#fff; transition:left .15s; }
+  .sw.on { background:var(--green); } .sw.on::after { left:23px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <span class="dot" id="dot"></span>
+    <h1>C.A.R.L.A.<small id="sub">connecting…</small></h1>
+    <button class="ib" id="bAppr" aria-label="Approvals" hidden>✔<span class="badge" id="nAppr">0</span></button>
+    <button class="ib" id="bMenu" aria-label="Menu">☰</button>
+  </header>
+  <div id="log"></div>
+  <form id="f">
+    <textarea id="t" rows="1" placeholder="Message C.A.R.L.A." enterkeyhint="send" autocomplete="off"></textarea>
+    <button id="send" type="submit">Send</button>
+  </form>
+</div>
+
+<div class="sheet" id="shAppr"><div>
+  <h2>WAITING FOR YOUR OK</h2>
+  <div id="apprList"></div>
+  <div class="row"><button id="apprClose">Close</button></div>
+</div></div>
+
+<div class="sheet" id="shMenu"><div>
+  <h2>MENU</h2>
+  <div class="row"><a href="/">Open the full console<small>the PC layout, in this window</small></a></div>
+  <div class="row" id="rSwitch"><button type="button">Switch models automatically<small id="swInfo">off</small></button><span class="sw" id="swBox"></span></div>
+  <div class="row"><button id="mFree" type="button">Free the PC's memory<small>unloads every model</small></button></div>
+  <div class="row"><button id="mClear" type="button">Clear this chat<small>on this phone only</small></button></div>
+  <div class="row"><button id="mOut" type="button">Sign out</button></div>
+  <div class="row" id="rUnpair" hidden><button id="mUnpair" type="button">Unpair this phone</button></div>
+  <div class="row"><button id="mClose" type="button">Close</button></div>
+</div></div>
+
+<script>
+(function () {
+  'use strict';
+  const $ = function (id) { return document.getElementById(id); };
+  const KEY = 'carla.m.chat', SESSION = 'phone';
+  const log = $('log'), box = $('t'), send = $('send');
+  let busy = false, history = [];
+
+  function store(get, v) { try { return get ? JSON.parse(localStorage.getItem(KEY) || '[]') : localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { return []; } }
+  async function api(path, opt) {
+    const r = await fetch(path, Object.assign({ headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' }, opt || {}));
+    if (r.status === 401) { location.replace('/login?next=/m'); throw new Error('signed out'); }
+    let d = {}; try { d = await r.json(); } catch (e) {}
+    if (!r.ok) throw new Error(d.detail || ('HTTP ' + r.status));
+    return d;
+  }
+  const post = function (p, b) { return api(p, { method: 'POST', body: JSON.stringify(b || {}) }); };
+
+  /* ---- chat ---- */
+  function bubble(kind, text, meta) {
+    const d = document.createElement('div');
+    d.className = 'm ' + kind;
+    const parts = String(text).split('```');
+    parts.forEach(function (p, i) {
+      if (i % 2 === 1) {                                   // inside a code fence
+        const pre = document.createElement('pre');
+        pre.textContent = p.replace(/^[\w+.-]*\n/, '').replace(/\n$/, '');
+        d.appendChild(pre);
+      } else if (p) { d.appendChild(document.createTextNode(i === 0 ? p.replace(/\n$/, '') : p.replace(/^\n/, ''))); }
+    });
+    if (meta) { const mm = document.createElement('div'); mm.className = 'meta'; mm.textContent = meta; d.appendChild(mm); }
+    const empty = log.querySelector('.empty'); if (empty) empty.remove();
+    log.appendChild(d); log.scrollTop = log.scrollHeight;
+    return d;
+  }
+  function remember(role, text, meta) { history.push({ r: role, t: text, m: meta || '' }); history = history.slice(-60); store(false, history); }
+  function restore() {
+    history = store(true) || [];
+    if (!history.length) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = 'Say something. She runs on your PC; this is just the window.'; log.appendChild(e); }
+    history.forEach(function (h) { bubble(h.r === 'me' ? 'me' : (h.r === 'err' ? 'ai err' : 'ai'), h.t, h.m); });
+  }
+
+  async function ask(prompt) {
+    busy = true; send.disabled = true;
+    bubble('me', prompt); remember('me', prompt);
+    const wait = bubble('ai', 'thinking…');
+    const t0 = Date.now();
+    const tick = setInterval(function () { wait.firstChild.nodeValue = 'thinking… ' + Math.round((Date.now() - t0) / 1000) + ' s'; }, 1000);
+    const ctl = new AbortController(); const kill = setTimeout(function () { ctl.abort(); }, 20 * 60 * 1000);
+    try {
+      const res = await api('/api/chat', { method: 'POST', body: JSON.stringify({ prompt: prompt, session_id: SESSION }), signal: ctl.signal });
+      const text = res.display || res.text || res.error || '(no answer)';
+      const sw = res.auto_switch && res.auto_switch.switched ? ' · switched to ' + res.auto_switch.tier : '';
+      const meta = [res.tier, res.latency_ms ? (res.latency_ms / 1000).toFixed(1) + ' s' : ''].filter(Boolean).join(' · ') + sw;
+      wait.remove(); bubble(res.error ? 'ai err' : 'ai', text, meta); remember(res.error ? 'err' : 'ai', text, meta);
+    } catch (e) {
+      wait.remove();
+      const msg = e.name === 'AbortError' ? 'No answer after 20 minutes — the PC may still be working.' : 'Could not get an answer: ' + e.message;
+      bubble('ai err', msg); remember('err', msg);
+    } finally { clearInterval(tick); clearTimeout(kill); busy = false; send.disabled = false; poll(); }
+  }
+
+  $('f').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    const v = box.value.trim(); if (!v || busy) return;
+    box.value = ''; fit(); ask(v);
+  });
+  box.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); $('f').requestSubmit(); } });
+  function fit() { box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight, 140) + 'px'; }
+  box.addEventListener('input', fit);
+
+  /* ---- status ---- */
+  async function status() {
+    try {
+      const s = await api('/api/status');
+      $('dot').className = 'dot on';
+      $('sub').textContent = (s.user_name ? s.user_name + ' · ' : '') + (s.active_tier || '');
+    } catch (e) { if (e.message !== 'signed out') { $('dot').className = 'dot off'; $('sub').textContent = 'PC not reachable'; } }
+  }
+
+  /* ---- approvals ---- */
+  function sheet(id, open) { $(id).classList.toggle('open', open); }
+  async function poll() {
+    if (document.hidden) return;
+    try {
+      const d = await api('/v1/approvals/pending');
+      const list = d.pending || [];
+      $('bAppr').hidden = !list.length; $('nAppr').textContent = list.length;
+      const wrap = $('apprList'); wrap.textContent = '';
+      list.forEach(function (a) {
+        const div = document.createElement('div'); div.className = 'appr';
+        const t = document.createElement('div'); t.textContent = a.tool || a.name || 'action'; t.style.fontWeight = '700';
+        const c = document.createElement('code');
+        let args = a.arguments || a.args || {}; try { args = JSON.stringify(args); } catch (e) { args = String(args); }
+        c.textContent = args.length > 400 ? args.slice(0, 400) + '…' : args;
+        const b = document.createElement('div'); b.className = 'btns';
+        const ok = document.createElement('button'); ok.className = 'act go'; ok.textContent = 'Allow';
+        const no = document.createElement('button'); no.className = 'act no'; no.textContent = 'Deny';
+        const decide = async function (yes) { ok.disabled = no.disabled = true; try { await post('/v1/approvals/' + encodeURIComponent(a.id) + '/' + (yes ? 'approve' : 'deny')); } catch (e) { alert(e.message); } poll(); };
+        ok.onclick = function () { decide(true); }; no.onclick = function () { decide(false); };
+        b.appendChild(ok); b.appendChild(no); div.appendChild(t); div.appendChild(c); div.appendChild(b); wrap.appendChild(div);
+      });
+      if (!list.length) sheet('shAppr', false);
+    } catch (e) { /* offline: try again next tick */ }
+  }
+  setInterval(poll, 4000); document.addEventListener('visibilitychange', function () { if (!document.hidden) { poll(); status(); } });
+  $('bAppr').onclick = function () { sheet('shAppr', true); };
+  $('apprClose').onclick = function () { sheet('shAppr', false); };
+
+  /* ---- menu ---- */
+  async function loadSwitch() {
+    try { const s = await api('/api/switching'); $('swBox').classList.toggle('on', !!s.enabled); $('swInfo').textContent = s.enabled ? (s.pinned ? 'on (a tier is pinned on the PC)' : 'on') : 'off'; } catch (e) {}
+  }
+  $('bMenu').onclick = function () { loadSwitch(); sheet('shMenu', true); };
+  $('mClose').onclick = function () { sheet('shMenu', false); };
+  $('rSwitch').onclick = async function () {
+    try { const on = !$('swBox').classList.contains('on'); await post('/api/switching', { enabled: on }); loadSwitch(); } catch (e) { alert(e.message); }
+  };
+  $('mFree').onclick = async function () { try { const r = await post('/api/models/free'); alert(r.message || 'Done'); } catch (e) { alert(e.message); } };
+  $('mClear').onclick = function () { history = []; store(false, history); log.textContent = ''; restore(); sheet('shMenu', false); };
+  $('mOut').onclick = async function () { try { await post('/auth/logout'); } catch (e) {} if (window.CarlaApp && CarlaApp.signedOut) CarlaApp.signedOut(); location.replace('/login'); };
+  if (window.CarlaApp && CarlaApp.unpair) { $('rUnpair').hidden = false; $('mUnpair').onclick = function () { CarlaApp.unpair(); }; }
+  document.querySelectorAll('.sheet').forEach(function (s) { s.addEventListener('click', function (ev) { if (ev.target === s) s.classList.remove('open'); }); });
+
+  restore(); status(); poll();
+})();
+</script>
+</body>
+</html>

@@ -72,6 +72,8 @@ class AuthConfig:
     host: str = "127.0.0.1"
     port: int = 8787
     require_key: bool = False
+    #: Requests made on this PC itself need no key (set when phone access is on).
+    local_bypass: bool = False
 
     @property
     def enabled(self) -> bool:

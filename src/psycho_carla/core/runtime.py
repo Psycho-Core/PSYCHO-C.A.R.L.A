@@ -77,6 +77,9 @@ class CarlaRuntime:
             energy_vendor=getattr(self.config.telemetry, "energy_vendor", "auto"),
         )
         self.router = ModelRouter(self.config, self.telemetry)
+        from ..intelligence.tier_switch import TierSwitcher
+
+        self.switcher = TierSwitcher(self.config)      # automatic model switching (off by default)
 
         # -- Pillar 3: Agents ------------------------------------------------ #
         self.persona = Persona(self.config.persona)
@@ -471,6 +474,26 @@ class CarlaRuntime:
     def list_agents(self) -> list[dict[str, Any]]:
         return self.agents.describe()
 
+    def _auto_tier(self, prompt: str, tier: str, instance: Any, session_id: str) -> tuple[str, dict[str, Any] | None]:
+        """Pick a tier for this message when automatic model switching is on.
+
+        Anything you chose yourself wins: a tier pinned in the HUD, a tier named in the
+        request, or an agent that is set to a particular tier. Returns ``(tier, decision)``.
+        """
+        ic = self.config.intelligence
+        if not ic.auto_switch or getattr(self.router, "pinned", False):
+            return tier, None
+        if tier and tier != ic.default_tier:
+            return tier, None
+        if getattr(instance, "tier", ic.default_tier) != ic.default_tier:
+            return tier, None
+        decision = self.switcher.decide(prompt, session_id)
+        if decision is None:
+            return tier, None
+        if decision.switched:
+            self.emit("tier_switched", decision.to_dict())
+        return decision.tier, decision.to_dict()
+
     def ask(
         self,
         prompt: str,
@@ -496,6 +519,7 @@ class CarlaRuntime:
         msgs = list(history or [])
         if msgs:
             kwargs["history"] = msgs
+        tier, switch = self._auto_tier(prompt, tier, instance, session_id)
         started = time.perf_counter()
         try:
             result = instance.run(
@@ -558,6 +582,8 @@ class CarlaRuntime:
 
         payload = result.to_dict()
         payload["session_id"] = session_id
+        if switch:
+            payload["auto_switch"] = switch
         self.emit("agent_response", payload)
         return payload
 
@@ -579,6 +605,7 @@ class CarlaRuntime:
 
         from ..providers.base import Message
 
+        tier, _switch = self._auto_tier(prompt, tier, instance, session_id)
         messages = [
             Message(role="system", content=instance.system_prompt()),
             Message(role="user", content=prompt),

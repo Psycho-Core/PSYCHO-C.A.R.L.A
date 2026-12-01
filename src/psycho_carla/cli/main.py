@@ -329,6 +329,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     host = args.host or cfg.server.host
     port = args.port or cfg.server.port
+    if getattr(cfg.server, "phone_access", False):
+        from ..server.auth import is_loopback
+
+        if is_loopback(host):
+            host = "0.0.0.0"                   # phone access: listen on the local network (key required)
     print(_c(f"\n  PSYCHO-C.A.R.L.A. console → http://{host}:{port}\n", "cyan"))
     print(_c(f"  OpenAI-compatible API → http://{host}:{port}{cfg.server.openai_compat_prefix}\n", "dim"))
     os.environ["PSYCHO_CARLA_BIND_HOST"], os.environ["PSYCHO_CARLA_BIND_PORT"] = str(host), str(port)
@@ -1790,6 +1795,22 @@ def cmd_model(args: argparse.Namespace) -> int:
         print()
         return 0
 
+    if action == "switching":
+        from ..intelligence.tier_switch import TierSwitcher, update_settings
+
+        cfg = load_config(args.config)
+        if args.state in ("on", "off"):
+            r = update_settings(cfg, enabled=args.state == "on", back_after=args.back_after)
+            print(_c(f"\n  {'✓' if r['ok'] else '✗'} {r.get('message') or r.get('error')}\n",
+                     "green" if r["ok"] else "amber"))
+            return 0 if r["ok"] else 1
+        st = TierSwitcher(cfg).status()
+        print(f"\n  Automatic model switching: {'ON' if st['enabled'] else 'off (default)'}")
+        for kind in ("simple", "code", "deep"):
+            print(f"    {kind:<7} messages -> {st['usable'][kind] or '(no usable tier - stays as is)'}")
+        print(f"    back to the light model after {st['back_after']} simple messages in a row\n")
+        return 0
+
     if action == "remote":
         from ..intelligence.model_manager import add_remote_tier
 
@@ -2870,6 +2891,10 @@ def build_parser() -> argparse.ArgumentParser:
     mdlv.add_argument("device", nargs="?", default="", help="cpu | gpu | split | auto")
     mdlv.add_argument("--percent", type=int, default=None,
                       help="with 'split': share of the model on the GPU (default 50 = half and half)")
+    mdls = mdlsub.add_parser("switching", help="Show or set automatic model switching (off by default)")
+    mdls.add_argument("state", nargs="?", default="", help="on | off (omit to show the current setting)")
+    mdls.add_argument("--back-after", type=int, default=None,
+                      help="simple messages in a row before returning to the light model (default 3)")
     mdlm = mdlsub.add_parser("remote", help="Use a model served by another PC")
     mdlm.add_argument("host")
     mdlm.add_argument("model")

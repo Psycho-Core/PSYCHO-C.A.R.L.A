@@ -98,9 +98,10 @@ def _start_server(host: str, port: int) -> tuple[bool, str]:
 
     def _run() -> None:
         try:
+            app = create_app()
             uvicorn.run(
-                create_app(),
-                host=host,
+                app,
+                host=getattr(app.state, "bind_host", host) or host,    # 0.0.0.0 when phone access is on
                 port=port,
                 log_level="warning",
                 access_log=False,

@@ -21,7 +21,7 @@ Key facts, all verified 2026-11-13 (today):
   `docs/audits/NAME-CHANGE-AUDIT.md`. The only “Friday” left in the source is the
   weekday in one example doc — that is correct English, leave it.
 - Status: **close to OpenJarvis 1.0.4, with known gaps** — see `docs/PARITY.md` (the older
-  "parity complete" claim in `docs/audits/` was wrong). 571 pytest tests pass (+1 skip); end-to-end smoke is 46/46. See `docs/audits/USER-NAME-AUDIT.md`
+  "parity complete" claim in `docs/audits/` was wrong). 608 pytest tests are collected and pass (one PDF test needs `pypdf` *absent*, see Traps); end-to-end smoke is 46/46. See `docs/audits/USER-NAME-AUDIT.md`
   for the most recent feature audit.
 - Not yet done (owner-side): the Windows `.exe` has never been built in this
   Linux sandbox — `PsychoCARLA.spec` + `install.ps1` are ready and must be
@@ -61,7 +61,10 @@ Key facts, all verified 2026-11-13 (today):
 | `src/psycho_carla/skills/` | 20 bundled skills, executor, sources |
 | `src/psycho_carla/bench/` | eval suites/scorers; CLI `eval --suite/--compare` |
 | `src/psycho_carla/security/`, `sandbox/`, `memory/`, `learning/`, `workflow/`, `a2a/`, `daemon/`, `mining/`, `analytics/` | supporting subsystems, all implemented |
-| `tests/` | pytest suite (572) + `tests/e2e_smoke.py` (46 checks) |
+| `src/psycho_carla/server/phone.py`, `server/api/phone.py`, `server/web/templates/{mobile,login}.html` | **Phone access**: `[server] phone_access` (off by default) → binds the LAN, pairing key in `<home>/phone_key.txt`, sign-in cookie (`/auth/login`), `/m` phone chat page, QR pairing (`segno`), HUD "Phone" panel. Details: `docs/PHONE.md` |
+| `src/psycho_carla/intelligence/tier_switch.py` | **Automatic model switching** (`[intelligence] auto_switch`, off by default): keyword/length classifier → tier; hooked in `CarlaRuntime._auto_tier`; never overrides a pinned tier (`router.pinned`) |
+| `android/` | Android app (plain Java, **no libraries**, minSdk 26): pairs via `carla://pair?url=&key=`, signs in, shows `/m` in a WebView locked to the PC's origin. Built by `.github/workflows/android.yml` |
+| `tests/` | pytest suite (608) + `tests/e2e_smoke.py` (46 checks) |
 | `docs/` | `MODELS.md`, `FEATURES.md`, `ARCHITECTURE.md`, `REFERENCE.md` (long README); history in `docs/audits/` |
 | `PsychoCARLA.spec`, `install.ps1` | Windows packaging (PyInstaller onedir; installer) |
 | `voice_samples/`, `examples/`, `tools/` | samples, example workflows/skills, HUD exporter + sample generators |
@@ -76,7 +79,7 @@ pip install -e .                       # Python ≥3.11
 carla init                             # writes psycho_carla.toml
 carla doctor                           # environment check — expect “Ready”
 carla serve                            # HUD + API on http://127.0.0.1:8787
-python -m pytest tests/ -q             # 572 tests, expect exit 0
+python -m pytest tests/ -q             # 608 tests, expect exit 0
 ```
 
 End-to-end smoke (needs a configured channel or the bridge is disabled):
@@ -150,6 +153,17 @@ pyinstaller PsychoCARLA.spec           # → dist/PsychoCARLA/PsychoCARLA.exe
 - Python ≥3.11 (`tomllib`).
 
 ## Traps previous sessions hit (don’t repeat)
+
+- **Android in the sandbox:** `dl.google.com` is blocked, so there is no Android SDK and no real Gradle
+  build here (the Maven hosts work). Compile-check `MainActivity.java` with `javac -cp android-all.jar`
+  using Robolectric's `org.robolectric:android-all:14-robolectric-10818077` from Maven Central; the real
+  APK only comes from the **Build Android app** workflow. Never run the APK claims past "built and checked".
+- **Phone access trust rules:** a request counts as "this PC" only if the peer is loopback **and** `Host` is a
+  loopback name **and** there are no proxy headers (`phone.is_local_request`). Don't loosen that — a tunnel
+  on the PC would otherwise bypass the key. Cookie = HMAC of the key, never the key.
+- **`pypdf` breaks `test_pdf_extract`** (hand-made PDF); the test passes when `pypdf` is not installed (CI).
+- **`hidden` attribute vs `display:flex`:** an element styled `display:flex` ignores `hidden`; the mobile page
+  and the HUD already hit this (`[hidden]{display:none!important}` / `style.display`).
 
 - **Sandbox limits:** ~2 GB RAM, no swap; `/tmp` is a small tmpfs — put
   models under `/var/tmp`. Loading more than one ONNX graph at once gets

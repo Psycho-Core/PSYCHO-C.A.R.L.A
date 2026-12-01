@@ -113,6 +113,12 @@ smoke suite is 46/46 (see `docs/audits/PARITY-AUDIT-7.md`,
   (core/reasoning/knowledge/instruction/coding), `carla eval --suite`,
   `--list-suites`, and baseline comparison (`--compare`).
 
+- **Phone access + Android app** (`[server] phone_access`, `android/`, [PHONE.md](PHONE.md)): listens on the
+  network behind a pairing key, QR pairing from the HUD, sign-in cookie, phone chat page `/m` with remote
+  approvals. The APK is built by GitHub Actions; not yet run on a real phone.
+- **Automatic model switching** (`[intelligence] auto_switch`, off by default): keyword/length rules route
+  quick chat, code and hard questions to different tiers; never overrides a tier you chose.
+
 ## A7. Security
 - Secret/credential scanners (`carla scan`), capability policy enforced
   per agent, Ed25519 message signing, SSRF protection on web tools,

@@ -5,6 +5,8 @@ plugins {
 // Signing: the release workflow passes a keystore through these variables. Without them (a local
 // build) the debug key is used, which is fine for installing on your own phone.
 def ksPath = System.getenv('CARLA_KEYSTORE')
+def appVersionCode = Integer.parseInt((project.findProperty('versionCode') ?: '1').toString())
+def appVersionName = (project.findProperty('versionName') ?: '1.0.0').toString()
 
 android {
     namespace 'io.github.psychocore.carla'
@@ -14,8 +16,8 @@ android {
         applicationId 'io.github.psychocore.carla'
         minSdk 26                      // Android 8.0 or newer
         targetSdk 34
-        versionCode (project.findProperty('versionCode') ?: '1').toInteger()
-        versionName project.findProperty('versionName') ?: '1.0.0'
+        versionCode appVersionCode
+        versionName appVersionName
     }
 
     signingConfigs {

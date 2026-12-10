@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [Master]
+    branches: ["**"]            # every branch, so work is tested on Windows and Linux before any pull request
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:

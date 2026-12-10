@@ -15,6 +15,8 @@ in one Python package (`psycho_carla`).
   **OpenRouter** (free and paid cloud models), or a model on **another PC**
 - **Model Manager**: install engine, download, start, stop, delete, *free memory*,
   custom models (any Hugging Face repo / GGUF file), OpenRouter, CPU / GPU switch
+- **Android app** (thin client): chat with her from your phone, approve tools remotely; pair with a QR code ([docs/PHONE.md](docs/PHONE.md))
+- Optional **automatic model switching** (off by default): quick chat / code / hard questions go to different models
 - Persistent memory, scheduler, MCP client + server, A2A, workflows, local telemetry
 - Voice (optional): Kokoro / Piper TTS, faster-whisper STT, working "hey carla" wake word, voice audition page
 - **Safe mode (on by default):** before an agent edits files, runs code or deletes
@@ -87,7 +89,7 @@ See [PSYCHO.md](PSYCHO.md) and [docs/FEATURES.md](docs/FEATURES.md).
 
 ## More
 
-[Models & GPU](docs/MODELS.md) · [vs OpenJarvis](docs/PARITY.md) · [Security](docs/SECURITY.md) · [Fine-tuning](docs/FINETUNE.md) · [Features](docs/FEATURES.md) ·
+[Models & GPU](docs/MODELS.md) · [Phone app](docs/PHONE.md) · [vs OpenJarvis](docs/PARITY.md) · [Security](docs/SECURITY.md) · [Fine-tuning](docs/FINETUNE.md) · [Features](docs/FEATURES.md) ·
 [Architecture](docs/ARCHITECTURE.md) · [MCP](docs/MCP.md) ·
 [Voice](docs/VOICE.md) · [Full reference](docs/REFERENCE.md) ·
 [Audits](docs/audits/) · [Technical map for developers/AI: CLAUDE.md](CLAUDE.md)

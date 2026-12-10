@@ -1,4 +1,4 @@
-# Psycho-F.R.I.D.A.Y.
+# PSYCHO-C.A.R.L.A.
 
 __pycache__/
 *.py[cod]
@@ -31,3 +31,10 @@ Thumbs.db
 .model_cache/
 model_cache/
 .espeak/
+
+# Android app
+android/.gradle/
+android/local.properties
+android/app/build/
+*.keystore
+*.jks

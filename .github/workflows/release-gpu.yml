@@ -128,10 +128,15 @@ jobs:
           gh release upload $env:TAG PsychoCARLA-windows-x64-gpu.zip PsychoCARLA-windows-x64-gpu.zip.sha256 $whl --clobber
           $body = gh release view $env:TAG --json body --jq .body
           $marker = "<!-- gpu-build -->"
+          # the Android workflow keeps its own section in the notes; set it aside and put it back
+          $android = ""
+          $m = [regex]::Match($body, '(?s)<!-- android-build -->.*?<!-- /android-build -->')
+          if ($m.Success) { $android = "`n`n" + $m.Value }
+          $body = [regex]::Replace($body, '(?s)\s*<!-- android-build -->.*?<!-- /android-build -->', '')
           $body = ($body -split [regex]::Escape($marker))[0].TrimEnd()
           $note = @"
 
           $marker
           **GPU build** (``PsychoCARLA-windows-x64-gpu.zip``): same app, with the model engine compiled for **Vulkan** (AMD, NVIDIA, Intel). In the Model Manager pick **Run on: GPU** or **CPU + GPU split**. Built and its start-up check: **$env:SMOKE** - but the build machine has no GPU, so it has **not been run on a real graphics card yet**. Needs an up-to-date graphics driver (it loads ``vulkan-1.dll``). The ``-vulkan.whl`` file is the same engine for ``pip install`` if you run from source.
           "@
-          gh release edit $env:TAG --notes "$body`n$note"
+          gh release edit $env:TAG --notes "$body`n$note$android"

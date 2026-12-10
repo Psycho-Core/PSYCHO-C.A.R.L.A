@@ -35,6 +35,16 @@ default_tier  = "fast_tier"
 # Tier to fall back to on failure. Empty = no fallback.
 fallback_tier = "deep_tier"
 
+# Automatic model switching (off by default): quick chat -> fast_tier, code ->
+# code_tier, hard questions -> deep_tier. A tier you pick yourself always wins.
+# Switching between two local models reloads the model, so it only goes back to
+# the light one after `switch_back_after` easy messages in a row.
+auto_switch        = false
+switch_simple_tier = "fast_tier"
+switch_code_tier   = "code_tier"
+switch_deep_tier   = "deep_tier"
+switch_back_after  = 3
+
 # Global sampling defaults. Individual tiers override these.
 temperature         = 0.7
 max_tokens          = 2048
@@ -414,6 +424,12 @@ workers           = 1
 # (localhost / 127.0.0.1) always works. "*" is ignored on a localhost bind.
 cors_origins      = []
 openai_compat_prefix = "/v1"
+
+# Let the Android app connect: listen on your network (not only this PC) and
+# require a secret key. Turn it on from the HUD (Phone) - it makes the key and
+# the pairing QR code. Away from home, use a private network such as Tailscale;
+# never forward a port on your router.
+phone_access      = false
 
 # An exposed agent carries shell and file tools, so the server refuses to
 # bind a non-loopback address without a key. Generate one with:

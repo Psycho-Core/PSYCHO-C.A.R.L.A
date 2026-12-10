@@ -54,7 +54,7 @@ smoke suite is 46/46 (see `docs/audits/PARITY-AUDIT-7.md`,
   See `docs/MODELS.md`. (GPU path unit-tested for selection only.)
 - Conversation export (markdown / JSON) and a fine-tuning dataset export (JSONL).
 - First-run setup banner in the HUD when no model is usable.
-- 78-model catalog with per-model metadata; `carla model` commands to
+- 85-model catalog (incl. 7 GGUF) with per-model metadata; `carla model` commands to
   list, inspect, recommend, pull, and remove.
 - **Native in-process ONNX engine** — downloads, prunes, starts, stops, and
   deletes models inside her own process on CPU. No Ollama or external
@@ -112,6 +112,12 @@ smoke suite is 46/46 (see `docs/audits/PARITY-AUDIT-7.md`,
 - Evaluation built in: deterministic scorers, built-in suites
   (core/reasoning/knowledge/instruction/coding), `carla eval --suite`,
   `--list-suites`, and baseline comparison (`--compare`).
+
+- **Phone access + Android app** (`[server] phone_access`, `android/`, [PHONE.md](PHONE.md)): listens on the
+  network behind a pairing key, QR pairing from the HUD, sign-in cookie, phone chat page `/m` with remote
+  approvals. The APK is built by GitHub Actions; not yet run on a real phone.
+- **Automatic model switching** (`[intelligence] auto_switch`, off by default): keyword/length rules route
+  quick chat, code and hard questions to different tiers; never overrides a tier you chose.
 
 ## A7. Security
 - Secret/credential scanners (`carla scan`), capability policy enforced

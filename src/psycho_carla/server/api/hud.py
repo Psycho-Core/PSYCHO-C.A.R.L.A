@@ -10,6 +10,8 @@ Layer: Pillar 2 (Engine).
 
 from __future__ import annotations
 
+import asyncio
+
 from pathlib import Path
 from typing import Any
 
@@ -171,7 +173,7 @@ async def chat(request: Request, body: dict[str, Any]):
     session_id = str(body.get("session_id", "default"))
     speak = bool(body.get("speak", False))
 
-    result = runtime.ask(prompt, agent=agent, tier=tier, session_id=session_id)
+    result = await asyncio.to_thread(runtime.ask, prompt, agent=agent, tier=tier, session_id=session_id)
 
     if speak and runtime.voice and result.get("speech"):
         try:
@@ -204,6 +206,32 @@ async def set_active_tier(request: Request, body: dict[str, Any]):
         raise HTTPException(status_code=404, detail=f"Unknown tier '{alias}'.")
     runtime.broadcast("tier_changed", {"tier": alias})
     return {"active": runtime.router.active_tier, "tiers": runtime.router.list_tiers()}
+
+
+@router.get("/switching")
+async def switching_get(request: Request):
+    """Automatic model switching: the setting and which tier each kind of message would use."""
+    runtime = _runtime(request)
+    return runtime.switcher.status() | {"pinned": runtime.router.pinned}
+
+
+@router.post("/switching")
+async def switching_set(request: Request, body: dict[str, Any]):
+    """Turn automatic model switching on or off (and tune it). Saved to the config."""
+    from ...intelligence.tier_switch import update_settings
+
+    runtime = _runtime(request)
+    enabled = body.get("enabled")
+    result = update_settings(
+        runtime.config,
+        enabled=None if enabled is None else bool(enabled),
+        simple_tier=body.get("simple_tier"), code_tier=body.get("code_tier"),
+        deep_tier=body.get("deep_tier"), back_after=body.get("back_after"),
+    )
+    if not result["ok"]:
+        raise HTTPException(status_code=400, detail=result["error"])
+    runtime.switcher.reset()
+    return result | {"status": runtime.switcher.status()}
 
 
 # --------------------------------------------------------------------------- #

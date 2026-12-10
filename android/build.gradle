@@ -1,0 +1,5 @@
+// The Android app is a thin client: it pairs with C.A.R.L.A. on your PC and shows her phone page.
+// No third-party libraries are used (only the Android framework), so there is nothing to keep patched.
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}

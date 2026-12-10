@@ -288,6 +288,9 @@ function handleEvent(type, data) {
       $('prompt').value = data.text || '';
       sendPrompt();
       break;
+    case 'tier_switched':
+      toastLine('Switched to ' + data.tier + ' (' + data.kind + ' message)');
+      break;
     case 'tier_changed':
       $('hdrTier').textContent = data.tier;
       loadTiers();
@@ -1584,6 +1587,75 @@ async function mmDeviceInit() {
   };
 }
 
+async function mmSwitchInit() {
+  const box = $('mmSwitchOn');
+  if (!box) return;
+  const show = function (st) {
+    box.checked = !!st.enabled;
+    const u = st.usable || {};
+    $('mmSwitchInfo').textContent = st.enabled
+      ? 'simple → ' + (u.simple || '—') + ' · code → ' + (u.code || '—') + ' · deep → ' + (u.deep || '—')
+        + (st.pinned ? '  (a tier is pinned, so nothing switches until you unpin it)' : '')
+      : 'off';
+  };
+  try { show(await api('/api/switching')); } catch (e) { return; }
+  box.onchange = async function () {
+    try {
+      const r = await postJSON('/api/switching', { enabled: box.checked });
+      show(r.status); mmSay('✓ ' + r.message);
+    } catch (e) { box.checked = !box.checked; mmSay('✗ ' + e.message); }
+  };
+}
+
+/* ---- Phone app pairing --------------------------------------------------- */
+let phoneLink = '';
+
+function phoneRender(d) {
+  $('phOn').checked = !!d.enabled;
+  $('phRestart').hidden = !d.restart_needed;
+  $('phStatus').textContent = d.listening ? 'listening for your phone on port ' + d.port
+    : (d.enabled ? 'on after restart' : 'off');
+  const pair = $('phPair');
+  pair.hidden = !(d.listening && d.key);
+  if (pair.hidden) return;
+  phoneLink = d.pair_link || '';
+  const qr = $('phQr');
+  qr.hidden = !d.qr_svg;
+  if (d.qr_svg) qr.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(d.qr_svg);
+  $('phAddrs').textContent = (d.addresses.length ? d.addresses.map(function (a) { return a.url + '  (' + a.kind + ')'; }).join('\n')
+    : 'No network address found.') + '\n' + (d.key_source === 'configured' ? 'Key: from your own setting.' : '');
+  $('phAddrs').style.whiteSpace = 'pre-line';
+  $('phKey').value = d.key || '';
+  $('phRotate').disabled = d.key_source === 'configured';
+}
+
+async function phoneOpen() {
+  $('phoneMgr').classList.add('open');
+  try { phoneRender(await api('/api/phone')); } catch (e) { $('phStatus').textContent = '✗ ' + e.message; }
+}
+
+function phoneInit() {
+  const on = $('phOn');
+  if (!on) return;
+  $('phClose').onclick = function () { $('phoneMgr').classList.remove('open'); };
+  on.onchange = async function () {
+    try { const d = await postJSON('/api/phone', { enabled: on.checked }); phoneRender(d); toastLine(d.message); }
+    catch (e) { on.checked = !on.checked; toastLine('✗ ' + e.message); }
+  };
+  $('phShow').onclick = function () {
+    const k = $('phKey'); k.type = k.type === 'password' ? 'text' : 'password';
+    $('phShow').textContent = k.type === 'password' ? 'Show key' : 'Hide key';
+  };
+  $('phCopy').onclick = function () {
+    if (navigator.clipboard && phoneLink) navigator.clipboard.writeText(phoneLink).then(function () { toastLine('Pairing link copied'); });
+  };
+  $('phRotate').onclick = async function () {
+    if (!confirm('Make a new key? Every paired phone will have to pair again.')) return;
+    try { const d = await postJSON('/api/phone/rotate'); phoneRender(d); toastLine(d.message); }
+    catch (e) { toastLine('✗ ' + e.message); }
+  };
+}
+
 async function autoPick() {
   const btn = $('btnSetupAuto');
   if (btn) btn.disabled = true;
@@ -1597,9 +1669,11 @@ async function autoPick() {
 document.addEventListener('DOMContentLoaded', function () {
   initCollapsiblePanels();
   const bind = function (id, fn) { const b = $(id); if (b) b.addEventListener('click', fn); };
-  bind('btnHdrModels', function () { mmOpen(); mmDeviceInit(); });
-  bind('btnModels', mmDeviceInit);
+  bind('btnHdrModels', function () { mmOpen(); mmDeviceInit(); mmSwitchInit(); });
+  bind('btnModels', function () { mmDeviceInit(); mmSwitchInit(); });
   bind('btnFreeMem', freeMemory);
+  bind('btnHdrPhone', phoneOpen);
+  phoneInit();
   bind('mmFree', freeMemory);
   bind('btnExport', function () { window.location.href = '/api/export?format=markdown'; });
   bind('mmCustomGo', mmCustom);

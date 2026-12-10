@@ -31,6 +31,7 @@ dependencies = [
   "python-multipart>=0.0.9",
   "numpy>=1.24",
   "psutil>=5.9",
+  "segno>=1.6",             # the pairing QR code for the phone app (pure Python, tiny)
   # AES-GCM for the encrypted vault. The vault stores MCP and channel
   # secrets, so this is core rather than an extra — without it, a fresh
   # install cannot save any credential.

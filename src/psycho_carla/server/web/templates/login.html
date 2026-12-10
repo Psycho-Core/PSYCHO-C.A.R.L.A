@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>C.A.R.L.A. — Sign in</title>
+<style>
+  :root { --bg:#070B14; --panel:#0C1422; --line:rgba(0,229,255,.22); --cy:#00E5FF; --tx:#EAF4FF; --dim:#8FA6C4; --red:#FF4D5E; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; min-height:100%; background:var(--bg); color:var(--tx);
+    font:16px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  main { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+  form { width:100%; max-width:380px; background:var(--panel); border:1px solid var(--line);
+    border-radius:16px; padding:26px 22px; }
+  h1 { margin:0 0 4px; font-size:22px; letter-spacing:.18em; color:var(--cy); }
+  p { margin:0 0 18px; color:var(--dim); font-size:14px; }
+  input { width:100%; padding:14px; border-radius:10px; border:1px solid var(--line);
+    background:#050A12; color:var(--tx); font:inherit; }
+  input:focus { outline:2px solid var(--cy); outline-offset:1px; }
+  button { margin-top:14px; width:100%; padding:14px; border:0; border-radius:10px;
+    background:var(--cy); color:#001018; font:inherit; font-weight:700; letter-spacing:.06em; }
+  button:disabled { opacity:.6; }
+  #msg { min-height:22px; margin-top:12px; font-size:14px; color:var(--red); }
+</style>
+</head>
+<body>
+<main>
+  <form id="f" autocomplete="off">
+    <h1>C.A.R.L.A.</h1>
+    <p>Enter the pairing key shown in <b>Phone</b> on the PC that runs her.</p>
+    <input id="k" type="password" placeholder="pairing key" autocomplete="current-password" autofocus required>
+    <button id="go" type="submit">Sign in</button>
+    <div id="msg" role="alert"></div>
+  </form>
+</main>
+<script>
+document.getElementById('f').addEventListener('submit', async function (ev) {
+  ev.preventDefault();
+  const go = document.getElementById('go'), msg = document.getElementById('msg');
+  go.disabled = true; msg.textContent = '';
+  try {
+    const r = await fetch('/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: document.getElementById('k').value }) });
+    if (r.ok) {
+      const next = new URLSearchParams(location.search).get('next');
+      location.replace(next && /^\/[a-z]*$/.test(next) ? next : '/m');
+      return;
+    }
+    let d = {}; try { d = await r.json(); } catch (e) {}
+    msg.textContent = d.detail || ('Sign-in failed (' + r.status + ')');
+  } catch (e) { msg.textContent = 'Could not reach the server.'; }
+  go.disabled = false;
+});
+</script>
+</body>
+</html>

@@ -63,6 +63,7 @@
 
     <div class="header-actions">
       <button class="btn sm" id="btnHdrModels" title="Download, start and stop models">Models</button>
+      <button class="btn sm" id="btnHdrPhone" title="Connect the Android app">Phone</button>
       <button class="btn sm" id="btnFreeMem" title="Unload every model and free the memory">Free memory</button>
       <button class="btn ghost sm" id="btnExport" title="Download your conversations">Export</button>
       <button class="btn ghost sm" id="btnBackup" title="Download a backup of your config, memory and skills">Backup</button>
@@ -457,6 +458,14 @@
         </div>
       </div>
       <div class="mm-card">
+        <div class="panel-title">Automatic model switching</div>
+        <p class="editor-path">Off by default. When on, chat goes to the fast model, code questions to the code model and hard questions to the deep model. A tier you pick yourself (Capability Tiers) always wins. Switching between two local models reloads the model, so it moves back to the light one only after a few easy messages.</p>
+        <div class="mm-row">
+          <label class="editor-path"><input type="checkbox" id="mmSwitchOn"> Switch models automatically</label>
+          <span class="editor-path" id="mmSwitchInfo"></span>
+        </div>
+      </div>
+      <div class="mm-card">
         <div class="panel-title">Use another PC</div>
         <p class="editor-path">Run the heavy model on a stronger machine on your network.</p>
         <div class="mm-row">
@@ -471,6 +480,43 @@
     <div id="mmCatalog"></div>
     <div class="panel-title" style="margin:16px 0 8px;">Installed on this machine</div>
     <div id="mmLocal"></div>
+  </div>
+</div>
+
+<!-- ====================== PHONE ====================== -->
+<div class="editor-wrap" id="phoneMgr">
+  <div class="editor-head">
+    <span class="panel-title">Phone app</span>
+    <span class="editor-path" id="phStatus">—</span>
+    <button class="btn sm ghost" id="phClose">✕</button>
+  </div>
+  <div class="editor-body column">
+    <div class="mm-card" style="margin-bottom:12px;">
+      <label class="editor-path"><input type="checkbox" id="phOn"> Let my phone connect to this PC</label>
+      <p class="editor-path" style="white-space:normal;">Off by default. When on, C.A.R.L.A. also listens on your home network, and every request needs a secret key. Changing this takes effect after you restart C.A.R.L.A.</p>
+      <p class="editor-path" id="phRestart" style="color: var(--carla-amber); white-space:normal;" hidden>Restart C.A.R.L.A. to apply this change.</p>
+    </div>
+    <div class="mm-card" id="phPair" style="margin-bottom:12px;" hidden>
+      <div class="panel-title">Pair your phone</div>
+      <p class="editor-path" style="white-space:normal;">1. Install the Android app (<code>PsychoCARLA-android.apk</code> on the project's Releases page).
+        2. Scan this code with the phone's camera - it opens the app already filled in. Or type the address and key by hand.</p>
+      <div class="mm-row" style="align-items:flex-start;">
+        <img id="phQr" alt="Pairing code" width="190" height="190" style="background:#fff; border-radius:8px; padding:4px;" hidden>
+        <div style="flex:1 1 240px; min-width:0;">
+          <div class="editor-path" style="white-space:normal;" id="phAddrs"></div>
+          <div class="mm-row" style="margin-top:10px;">
+            <input type="password" id="phKey" readonly style="flex:1 1 200px;">
+            <button class="btn sm" id="phShow">Show key</button>
+            <button class="btn sm" id="phCopy">Copy link</button>
+            <button class="btn sm" id="phRotate" title="Every paired phone has to pair again">New key</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="mm-card">
+      <div class="panel-title">Away from home</div>
+      <p class="editor-path" style="white-space:normal;">Do not open a port on your router. Install a private network such as Tailscale (free for personal use) on this PC and on the phone, then use this PC's Tailscale address in the app instead of the home-network one. Anyone holding the key can run tools on this PC, so treat it like a password.</p>
+    </div>
   </div>
 </div>
 

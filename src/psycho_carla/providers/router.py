@@ -146,6 +146,11 @@ class ModelRouter:
         return True
 
     @property
+    def pinned(self) -> bool:
+        """True when the user chose a tier by hand (automatic switching then stays out of the way)."""
+        return bool(self._active_tier_override)
+
+    @property
     def active_tier(self) -> str:
         if self._active_tier_override:
             return self._active_tier_override
@@ -346,6 +351,11 @@ class ModelRouter:
             except Exception:
                 models = []
             for m in models:
+                # Some adapters (the cloud chain, gemma.cpp) list plain model names, not dicts.
+                if isinstance(m, str):
+                    m = {"id": m}
+                elif not isinstance(m, dict):
+                    continue
                 key = (provider, m.get("id", ""))
                 if key in seen:
                     continue

@@ -124,6 +124,12 @@ class IntelligenceConfig:
     fallback_model: str = ""
     provider: str = ""
     quantization: str = ""
+    # Automatic model switching (see intelligence/tier_switch.py). Off by default.
+    auto_switch: bool = False
+    switch_simple_tier: str = "fast_tier"
+    switch_code_tier: str = "code_tier"
+    switch_deep_tier: str = "deep_tier"
+    switch_back_after: int = 3
 
 
 @dataclass
@@ -383,6 +389,8 @@ class ServerConfig:
     #: Extra browser origins allowed to call the API (the HUD itself is always allowed).
     cors_origins: list[str] = field(default_factory=list)
     openai_compat_prefix: str = "/v1"
+    #: Let the phone app connect: listen on the local network and require the pairing key.
+    phone_access: bool = False
 
 
 @dataclass

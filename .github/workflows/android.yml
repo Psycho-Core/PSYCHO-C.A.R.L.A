@@ -1,0 +1,135 @@
+name: Build Android app
+
+# Builds the phone app (android/) into a signed APK. It runs on every change to android/, and from the
+# Actions tab ("Run workflow") it can also attach the APK to a release.
+#
+# Signing: if the repository has the four secrets below, the APK is signed with YOUR key, so every later
+# build installs over the previous one. Without them a throw-away key is made for each build - fine for
+# trying it, but Android will then ask you to uninstall the old app before installing a newer build.
+#   ANDROID_KEYSTORE_BASE64   base64 of your .jks/.keystore file
+#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# (see docs/PHONE.md for the keytool command)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the APK to (e.g. v1.0.0). Leave empty to only build."
+        required: false
+        default: "v1.0.0"
+  push:
+    branches: ["**"]               # build-only on any branch; attaching to a release needs a manual run
+    paths: ["android/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", ".github/workflows/android.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-34 build-tools;34.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Signing key
+        id: sign
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KS_KEYPASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ks="$RUNNER_TEMP/carla.keystore"
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KS_ALIAS" ]; then
+            echo "$KS_B64" | base64 -d > "$ks"
+            pass="$KS_PASS"; alias="$KS_ALIAS"; keypass="${KS_KEYPASS:-$KS_PASS}"
+            echo "stable=yes" >> "$GITHUB_OUTPUT"
+          else
+            pass="$(openssl rand -hex 16)"; alias="carla"; keypass="$pass"
+            keytool -genkeypair -keystore "$ks" -storepass "$pass" -keypass "$keypass" -alias "$alias" \
+              -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=PSYCHO-C.A.R.L.A. (temporary build key)"
+            echo "stable=no" >> "$GITHUB_OUTPUT"
+          fi
+          echo "::add-mask::$pass"
+          {
+            echo "CARLA_KEYSTORE=$ks"
+            echo "CARLA_KEYSTORE_PASSWORD=$pass"
+            echo "CARLA_KEY_ALIAS=$alias"
+            echo "CARLA_KEY_PASSWORD=$keypass"
+          } >> "$GITHUB_ENV"
+
+      - name: Build the APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease \
+            -PversionCode="$GITHUB_RUN_NUMBER" -PversionName="1.0.$GITHUB_RUN_NUMBER"
+
+      - name: Check the APK
+        id: check
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          bt="$ANDROID_HOME/build-tools/34.0.0"
+          "$bt/apksigner" verify --print-certs "$apk" | head -5
+          "$bt/aapt2" dump badging "$apk" > badging.txt
+          grep -E "^package:|^sdkVersion|^targetSdkVersion|^uses-permission|^application-label:" badging.txt
+          # the app must ask for the network and nothing else
+          perms="$(grep -c '^uses-permission:' badging.txt || true)"
+          if [ "$perms" != "1" ] || ! grep -q "name='android.permission.INTERNET'" badging.txt; then
+            echo "::error::unexpected permissions in the APK"; exit 1
+          fi
+          cp "$apk" PsychoCARLA-android.apk
+          sha256sum PsychoCARLA-android.apk | tee PsychoCARLA-android.apk.sha256
+          ls -l PsychoCARLA-android.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PsychoCARLA-android
+          path: |
+            PsychoCARLA-android.apk
+            PsychoCARLA-android.apk.sha256
+
+      - name: Attach to the release
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag }}
+          STABLE: ${{ steps.sign.outputs.stable }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" >/dev/null || { echo "::error::release $TAG does not exist yet - run 'Build Windows release' first"; exit 1; }
+          gh release upload "$TAG" PsychoCARLA-android.apk PsychoCARLA-android.apk.sha256 --clobber
+          if [ "$STABLE" = "yes" ]; then
+            signing="It is signed with the project's own key, so newer builds install over this one."
+          else
+            signing="It is signed with a temporary key made for this build, so to install a newer build Android may ask you to uninstall this one first (you pair again afterwards)."
+          fi
+          gh release view "$TAG" --json body --jq .body > body.txt
+          NOTE="$(cat <<EOF
+          <!-- android-build -->
+          **Android app** (\`PsychoCARLA-android.apk\`): a thin phone client - the assistant keeps running on your PC and the app shows her chat page, so nothing heavy runs on the phone. Needs Android 8 or newer. $signing Install: allow installs from your browser/files app, open the APK, then in C.A.R.L.A. press **Phone** and scan the code. It was built and checked automatically (signature valid, only the Internet permission) but has **not been run on a real phone yet**. Away from home use a private network such as Tailscale; never open a router port.
+          <!-- /android-build -->
+          EOF
+          )"
+          python3 - "$NOTE" <<'PY'
+          import re, sys
+          note = "\n".join(line.strip() for line in sys.argv[1].splitlines())
+          body = open("body.txt", encoding="utf-8").read()
+          body = re.sub(r"\s*<!-- android-build -->.*?<!-- /android-build -->", "", body, flags=re.S).rstrip()
+          open("body.txt", "w", encoding="utf-8").write(body + "\n\n" + note + "\n")
+          PY
+          gh release edit "$TAG" --notes-file body.txt

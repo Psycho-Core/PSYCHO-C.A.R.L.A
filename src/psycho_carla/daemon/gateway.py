@@ -140,10 +140,11 @@ class GatewayDaemon:
         pid_file = pid_path(self.config)
         write_pid_file(pid_file)
         try:
+            app = create_app(self.config, runtime=rt)
             uvicorn.run(
-                create_app(self.config, runtime=rt),
-                host=server_cfg.host,
-                port=server_cfg.port,
+                app,
+                host=getattr(app.state, "bind_host", server_cfg.host),   # 0.0.0.0 when phone access is on
+                port=getattr(app.state, "bind_port", server_cfg.port),
                 log_level=self.config.log_level.lower(),
             )
         finally:

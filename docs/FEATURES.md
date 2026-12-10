@@ -54,7 +54,7 @@ smoke suite is 46/46 (see `docs/audits/PARITY-AUDIT-7.md`,
   See `docs/MODELS.md`. (GPU path unit-tested for selection only.)
 - Conversation export (markdown / JSON) and a fine-tuning dataset export (JSONL).
 - First-run setup banner in the HUD when no model is usable.
-- 78-model catalog with per-model metadata; `carla model` commands to
+- 85-model catalog (incl. 7 GGUF) with per-model metadata; `carla model` commands to
   list, inspect, recommend, pull, and remove.
 - **Native in-process ONNX engine** — downloads, prunes, starts, stops, and
   deletes models inside her own process on CPU. No Ollama or external

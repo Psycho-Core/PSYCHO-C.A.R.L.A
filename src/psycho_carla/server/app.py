@@ -63,20 +63,24 @@ def create_app(
 
         ensure_config()
     cfg = config or load_config()
+    # The address the server is *really* bound to. It is kept apart from `cfg.server` on purpose:
+    # the config object is saved back to the TOML file whenever a setting changes in the HUD, and an
+    # override (a `--host` flag, or phone access) must never be written into the file.
+    bind_host, bind_port = cfg.server.host, cfg.server.port
     if config is None:
         # `carla serve --host/--port` pass their overrides here, so the auth and origin
         # rules judge the address the server is *really* bound to (not the config file's).
         import os as _os
 
         if _os.environ.get("PSYCHO_CARLA_BIND_HOST"):
-            cfg.server.host = _os.environ["PSYCHO_CARLA_BIND_HOST"]
+            bind_host = _os.environ["PSYCHO_CARLA_BIND_HOST"]
         if _os.environ.get("PSYCHO_CARLA_BIND_PORT", "").isdigit():
-            cfg.server.port = int(_os.environ["PSYCHO_CARLA_BIND_PORT"])
+            bind_port = int(_os.environ["PSYCHO_CARLA_BIND_PORT"])
 
     # Phone access: listen on the local network (the key requirement below then applies).
     phone_on = bool(getattr(cfg.server, "phone_access", False))
-    if phone_on and is_loopback(cfg.server.host):
-        cfg.server.host = "0.0.0.0"
+    if phone_on and is_loopback(bind_host):
+        bind_host = "0.0.0.0"
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -126,7 +130,7 @@ def create_app(
         same_origin,
     )
 
-    loopback_bind = is_loopback(cfg.server.host)
+    loopback_bind = is_loopback(bind_host)
     extra = extra_origins(cfg.server.cors_origins, loopback_bind)
     app.state.allowed_origins = extra
 
@@ -171,15 +175,16 @@ def create_app(
         if not explicit:
             api_key_cfg = phone.ensure_key(cfg.home)        # the phone-pairing key
     auth = resolve_auth(
-        host=cfg.server.host,
-        port=cfg.server.port,
+        host=bind_host,
+        port=bind_port,
         api_key_env=getattr(cfg.server, "api_key_env", ""),
         api_key=api_key_cfg,
     )
     # With phone access on, requests made on this PC itself still need no key.
     auth.local_bypass = phone_on
     app.state.auth = auth
-    app.state.bind_host = cfg.server.host
+    app.state.bind_host = bind_host
+    app.state.bind_port = bind_port
     app.state.phone_login_limiter = phone.LoginLimiter()
 
     def _authorized(headers: Any, cookies: Any, peer: str | None, query_key: str = "") -> bool:
@@ -375,7 +380,7 @@ def create_app(
     # -- A2A (agent-to-agent) ------------------------------------------------ #
     # Other agents call C.A.R.L.A. through the Google A2A protocol:
     # discover at /.well-known/agent.json, send tasks to /a2a/tasks.
-    a2a_server = _build_a2a_server(cfg, lambda: getattr(app.state, "runtime", None))
+    a2a_server = _build_a2a_server(cfg, lambda: getattr(app.state, "runtime", None), bind_host, bind_port)
     app.state.a2a = a2a_server
 
     @app.get("/.well-known/agent.json", include_in_schema=False)
@@ -407,7 +412,7 @@ def create_app(
     return app
 
 
-def _build_a2a_server(cfg: CarlaConfig, runtime_getter: Any):
+def _build_a2a_server(cfg: CarlaConfig, runtime_getter: Any, bind_host: str = "", bind_port: int = 0):
     """Build the A2A server from configuration.
 
     ``runtime_getter`` is called at request time — the runtime is created in
@@ -432,8 +437,8 @@ def _build_a2a_server(cfg: CarlaConfig, runtime_getter: Any):
             "Personal AI on personal devices — an agent framework with shell, "
             "file, web and memory tools running entirely on your hardware."
         ),
-        url=f"http://{getattr(server_cfg, 'host', '127.0.0.1')}:"
-            f"{getattr(server_cfg, 'port', 8787)}",
+        url=f"http://{bind_host or getattr(server_cfg, 'host', '127.0.0.1')}:"
+            f"{bind_port or getattr(server_cfg, 'port', 8787)}",
         version="1.0.0",
         capabilities=["chat", "tools", "memory", "skills"],
         skills=["orchestrator", "code_assist", "research"],

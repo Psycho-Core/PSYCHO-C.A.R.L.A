@@ -87,6 +87,8 @@ SAFE_MODE_TOOLS = (
     "code_interpreter", "code_interpreter_docker", "repl",
     "file_write", "file_delete", "file_move", "apply_patch",
     "git_commit", "memory_delete", "memory_forget", "schedule_task",
+    # Sending a message on one of your channels speaks as you, to other people.
+    "channel_message", "channel_send",
 )
 
 

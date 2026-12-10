@@ -98,3 +98,12 @@ def test_channel_and_spawn_tools_queue_without_crashing(rt):
 
     assert "approval" in agent_spawn("claude --help")
     assert "Queued" in channel_approve("XYZ")
+
+
+def test_sending_on_a_channel_waits_for_the_owner(rt):
+    """Messaging other people as the owner is gated like editing files."""
+    for tool, args in (("channel_message", {"channel": "telegram", "message": "hi", "target": "1"}),
+                       ("channel_send", {"channel": "telegram", "text": "hi", "target": "1"})):
+        res = rt.tools.execute(tool, args)
+        assert res.ok is False and "approval" in res.error
+    assert {p["tool"] for p in rt.approvals.pending()} == {"channel_message", "channel_send"}

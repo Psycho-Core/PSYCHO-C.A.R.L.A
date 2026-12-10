@@ -351,6 +351,11 @@ class ModelRouter:
             except Exception:
                 models = []
             for m in models:
+                # Some adapters (the cloud chain, gemma.cpp) list plain model names, not dicts.
+                if isinstance(m, str):
+                    m = {"id": m}
+                elif not isinstance(m, dict):
+                    continue
                 key = (provider, m.get("id", ""))
                 if key in seen:
                     continue

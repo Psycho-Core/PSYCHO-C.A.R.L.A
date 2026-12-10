@@ -21,7 +21,7 @@ Key facts, all verified 2026-11-13 (today):
   `docs/audits/NAME-CHANGE-AUDIT.md`. The only “Friday” left in the source is the
   weekday in one example doc — that is correct English, leave it.
 - Status: **close to OpenJarvis 1.0.4, with known gaps** — see `docs/PARITY.md` (the older
-  "parity complete" claim in `docs/audits/` was wrong). 608 pytest tests are collected and pass (one PDF test needs `pypdf` *absent*, see Traps); end-to-end smoke is 46/46. See `docs/audits/USER-NAME-AUDIT.md`
+  "parity complete" claim in `docs/audits/` was wrong). 613 pytest tests are collected and pass (one PDF test needs `pypdf` *absent*, see Traps); end-to-end smoke is 46/46. See `docs/audits/USER-NAME-AUDIT.md`
   for the most recent feature audit.
 - Not yet done (owner-side): the Windows `.exe` has never been built in this
   Linux sandbox — `PsychoCARLA.spec` + `install.ps1` are ready and must be
@@ -44,11 +44,11 @@ Key facts, all verified 2026-11-13 (today):
 
 | Path | What |
 |---|---|
-| `src/psycho_carla/core/` | config (`CarlaConfig`, 35 TOML tables), runtime (`CarlaRuntime`), persona, state, telemetry |
+| `src/psycho_carla/core/` | config (`CarlaConfig`, 30 sections; 31 tables in the starter TOML), runtime (`CarlaRuntime`), persona, state, telemetry |
 | `src/psycho_carla/agents/` | `BaseAgent` + registry — 26 agents |
 | `src/psycho_carla/tools/` | tool registry — 102 tools (`tools/builtin/`) |
 | `src/psycho_carla/providers/` | model router + 21 adapters incl. `adapters/native_onnx.py` (in-process ONNX, no Ollama) and `adapters/local_fallback.py` (offline responder) |
-| `src/psycho_carla/intelligence/` | model catalog (78 models), model manager, `model_lifecycle.py` (download/start/stop/delete) |
+| `src/psycho_carla/intelligence/` | model catalog (85 models: 7 GGUF, 4 native ONNX, 13 built-in, 61 upstream-style), model manager, `model_lifecycle.py` (download/start/stop/delete) |
 | `src/psycho_carla/channels/` | 32 platform channels + bridge (bridge replies use the persona address name) |
 | `src/psycho_carla/connectors/` | 28 knowledge connectors + `KnowledgeStore` |
 | `src/psycho_carla/server/` | FastAPI app; HUD API (`server/api/hud.py`, `/api/*`), upstream-compatible `/v1/*` (`server/api/upstream.py`), templates/static in `server/web/` |
@@ -64,7 +64,7 @@ Key facts, all verified 2026-11-13 (today):
 | `src/psycho_carla/server/phone.py`, `server/api/phone.py`, `server/web/templates/{mobile,login}.html` | **Phone access**: `[server] phone_access` (off by default) → binds the LAN, pairing key in `<home>/phone_key.txt`, sign-in cookie (`/auth/login`), `/m` phone chat page, QR pairing (`segno`), HUD "Phone" panel. Details: `docs/PHONE.md` |
 | `src/psycho_carla/intelligence/tier_switch.py` | **Automatic model switching** (`[intelligence] auto_switch`, off by default): keyword/length classifier → tier; hooked in `CarlaRuntime._auto_tier`; never overrides a pinned tier (`router.pinned`) |
 | `android/` | Android app (plain Java, **no libraries**, minSdk 26): pairs via `carla://pair?url=&key=`, signs in, shows `/m` in a WebView locked to the PC's origin. Built by `.github/workflows/android.yml` |
-| `tests/` | pytest suite (608) + `tests/e2e_smoke.py` (46 checks) |
+| `tests/` | pytest suite (613) + `tests/e2e_smoke.py` (46 checks) |
 | `docs/` | `MODELS.md`, `FEATURES.md`, `ARCHITECTURE.md`, `REFERENCE.md` (long README); history in `docs/audits/` |
 | `PsychoCARLA.spec`, `install.ps1` | Windows packaging (PyInstaller onedir; installer) |
 | `voice_samples/`, `examples/`, `tools/` | samples, example workflows/skills, HUD exporter + sample generators |
@@ -79,7 +79,7 @@ pip install -e .                       # Python ≥3.11
 carla init                             # writes psycho_carla.toml
 carla doctor                           # environment check — expect “Ready”
 carla serve                            # HUD + API on http://127.0.0.1:8787
-python -m pytest tests/ -q             # 608 tests, expect exit 0
+python -m pytest tests/ -q             # 613 tests, expect exit 0
 ```
 
 End-to-end smoke (needs a configured channel or the bridge is disabled):
@@ -153,6 +153,10 @@ pyinstaller PsychoCARLA.spec           # → dist/PsychoCARLA/PsychoCARLA.exe
 - Python ≥3.11 (`tomllib`).
 
 ## Traps previous sessions hit (don’t repeat)
+
+- **Never write overrides onto `cfg.server`.** The config object is saved back to the TOML by the HUD, so a
+  `--host`/`--port` flag or phone access written onto it leaks into the file (and can lock the server out).
+  The real bind address is `app.state.bind_host/bind_port`; use those (see `docs/audits/SWEEP-2026-12-10.md`).
 
 - **Android in the sandbox:** `dl.google.com` is blocked, so there is no Android SDK and no real Gradle
   build here (the Maven hosts work). Compile-check `MainActivity.java` with `javac -cp android-all.jar`

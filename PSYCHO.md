@@ -9,7 +9,7 @@ Psycho — this is your copy. What you own, where it stands, and what to do next
 
 Your own original codebase (no OpenJarvis code in it — it was only ever a
 feature checklist). A local-first personal AI for Windows 11: 26 agents,
-102 tools, 28 connectors, 32 messaging channels, a 78-model catalog with an
+102 tools, 28 connectors, 32 messaging channels, an 85-model catalog with an
 in-process CPU engine (no Ollama required), CPU-only voice, a holographic
 web console, and a desktop app shell. It answers even with no model
 running, via the built-in offline fallback.
